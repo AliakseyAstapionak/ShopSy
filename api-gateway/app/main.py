@@ -88,4 +88,12 @@ for method in HTTP_METHODS:
 
 # фронтенд: раздаём статику с корня (монтируем ПОСЛЕ всех маршрутов /gateway/...)
 STATIC_DIR = Path(__file__).resolve().parent / "static"
-app.mount("/", StaticFiles(directory=STATIC_DIR, html=True), name="frontend")
+class NoCacheStatic(StaticFiles):
+    # браузер каждый раз сверяется с сервером (ETag), поэтому после обновления фронта не показывает старые файлы
+    async def get_response(self, path, scope):
+        response = await super().get_response(path, scope)
+        response.headers["Cache-Control"] = "no-cache"
+        return response
+
+
+app.mount("/", NoCacheStatic(directory=STATIC_DIR, html=True), name="frontend")

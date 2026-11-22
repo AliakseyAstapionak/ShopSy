@@ -40,6 +40,7 @@ AVAILABILITY: Dict[tuple, set[UserRole]] = {
 
     ("GET", "users/me/avatar"): {'customer', 'provider', 'admin'} ,
     ("PUT", "users/me/avatar"): {'customer', 'provider', 'admin'}, 
+    ("DELETE", "users/me/avatar"): {'customer', 'provider', 'admin'},
 
     ("GET", "users/me"): {'customer', 'provider', 'admin'},
     ("GET", "users/me/settings"):  {'customer', 'provider', 'admin'},

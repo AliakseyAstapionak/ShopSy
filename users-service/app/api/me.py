@@ -68,7 +68,12 @@ async def upload_avatar(
         delete_file(old_key) 
 
     return {"avatar_url": build_url(key)}
-    
+
+@router.delete('/avatar')
+async def delete_avatar(user_id: int = Depends(get_current_user_id), db: AsyncSession = Depends(get_db)):
+    key = await PhotosRepo.delete_avatar(user_id=user_id, db=db)
+    delete_file(key)         
+    return {"msg": "Аватарка удалена"}
 
 @router.get('/settings', response_model=SettingsResponseSchema)
 async def get_user_settings(user_id: int = Depends(get_current_user_id), db: AsyncSession = Depends(get_db)):

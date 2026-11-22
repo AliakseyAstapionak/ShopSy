@@ -1,6 +1,8 @@
+from fastapi import HTTPException, status
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.dialects.postgresql import insert as pg_insert
-from sqlalchemy import select, func
+from app.photos import delete_file
+from sqlalchemy import select, func, delete
 from app.models import UserAvatarModel
 
 
@@ -38,3 +40,16 @@ class PhotosRepo:
         await db.execute(stmt)
         await db.commit()
         return old_key
+
+    @staticmethod
+    async def delete_avatar(user_id: int, db: AsyncSession) -> str:
+        result = await db.execute(
+            delete(UserAvatarModel)
+            .where(UserAvatarModel.user_id == user_id)
+            .returning(UserAvatarModel.storage_key)
+        )
+        storage_key = result.scalar_one_or_none()
+        if storage_key is None:
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="У вас нет аватарки")
+        await db.commit()
+        return storage_key
