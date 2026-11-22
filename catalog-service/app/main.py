@@ -1,0 +1,128 @@
+from fastapi import FastAPI, Depends, HTTPException, status, Query, File, UploadFile
+from fastapi.staticfiles import StaticFiles
+from sqlalchemy.ext.asyncio import AsyncSession
+from app.dependencies import get_db, get_current_user_id, get_publisher, get_current_user_id_for_public_api
+from app.repository import CatalogRepo
+from app.publish_events import EventPublisher
+from app.schemas import (CatalogResponseSchema, ProductResponseSchema, CreateProductSchema, 
+                         FiltersSchema, FavoriteToggleSchema, ArchiveToggleSchema)
+from app.rabbitmq import connect_rabbitmq, declare_exchange
+from app.database import engine
+from app.photos import (MEDIA_DIR, check_size_photo, check_format_image, make_key, save_photo_to_file,
+                        delete_file, InvalidImageError)
+from contextlib import asynccontextmanager
+from typing import Annotated
+import asyncio
+import mimetypes
+
+MEDIA_DIR.mkdir(parents=True, exist_ok=True)
+
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    connection = await connect_rabbitmq()
+    channel = await connection.channel()
+    exchange = await declare_exchange(channel)
+    app.state.publisher = EventPublisher(exchange)
+    yield
+    await connection.close()
+    await engine.dispose()
+
+
+app = FastAPI(lifespan=lifespan)
+
+# сюда вшил и my_products(пока что убрал!!!)
+@app.get('/', response_model=CatalogResponseSchema)
+async def get_catalog(filters: Annotated[FiltersSchema, Query()], user_id = Depends(get_current_user_id_for_public_api), db: AsyncSession = Depends(get_db)):
+    catalog, total = await CatalogRepo.get_catalog(filters=filters, user_id=user_id, db=db)
+    return {'catalog': catalog, 'total': total}
+
+
+@app.post('/', status_code=status.HTTP_201_CREATED, response_model=ProductResponseSchema)
+async def create_product(product_data: CreateProductSchema, 
+                         publisher: EventPublisher = Depends(get_publisher),
+                         user_id: int = Depends(get_current_user_id),
+                         db: AsyncSession = Depends(get_db)):
+    
+    product = await CatalogRepo.create_product(**product_data.model_dump(), user_id=user_id, db=db)
+    await publisher.product_created(product_id=product.id, user_id=product.user_id, name=product.name)
+    return {'product': product}
+
+
+@app.get('/my_favourites', response_model=CatalogResponseSchema)
+async def get_my_favourite(filters: Annotated[FiltersSchema, Query()], user_id = Depends(get_current_user_id), db: AsyncSession = Depends(get_db)):
+    catalog, total = await CatalogRepo.get_my_favourite(filters=filters, user_id=user_id, db=db)
+    return {'catalog': catalog, 'total': total}
+
+
+@app.get('/my_archive', response_model=CatalogResponseSchema)
+async def get_archive(filters: Annotated[FiltersSchema, Query()], user_id = Depends(get_current_user_id), db: AsyncSession = Depends(get_db)):
+    catalog, total = await CatalogRepo.get_my_archive(filters=filters, user_id=user_id, db=db)
+    return {'catalog': catalog, 'total': total}
+
+# TODO сделат ьтак чтобы показывало имя продавца а не айди
+# TODO сделать поиск продавцов
+@app.get('/{product_id}', response_model=ProductResponseSchema)
+async def get_product(product_id: int, db = Depends(get_db), user_id = Depends(get_current_user_id_for_public_api)):
+    product = await CatalogRepo.get_product(user_id=user_id, product_id=product_id, db=db)
+    return {'product': product}
+
+@app.post('/{product_id}/photos', status_code=status.HTTP_201_CREATED, response_model=ProductResponseSchema)
+async def upload_photo(product_id: int,
+                       file: UploadFile = File(...),
+                       user_id: int = Depends(get_current_user_id),
+                       db: AsyncSession = Depends(get_db)):
+    data = await check_size_photo(file=file)
+    try:
+        ext, content_type = await asyncio.to_thread(check_format_image, data)
+    except InvalidImageError as e:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(e))
+    key = await make_key(ext=ext)
+    await asyncio.to_thread(save_photo_to_file, key, data)
+    try:
+        product = await CatalogRepo.add_photo(product_id=product_id, user_id=user_id, storage_key=key,
+                                              content_type=content_type, size_bytes=len(data), db=db)
+    except Exception:
+        delete_file(key)        # запись не создана, файл не оставляем
+        raise
+    return {'product': product}
+
+
+@app.delete('/{product_id}/photos/{photo_id}', response_model=ProductResponseSchema)
+async def delete_photo(product_id: int, photo_id: int,
+                       user_id: int = Depends(get_current_user_id),
+                       db: AsyncSession = Depends(get_db)):
+    product, key = await CatalogRepo.delete_photo(product_id=product_id, photo_id=photo_id, user_id=user_id, db=db)
+    delete_file(key)            # файл удаляем только после успешного коммита
+    return {'product': product}
+
+
+@app.put('/{product_id}/toggle_archive')
+async def toggle_archive(product_id: int, user_id = Depends(get_current_user_id), db = Depends(get_db)):
+    is_archive = await CatalogRepo.toggle_archive(
+        product_id=product_id,
+        user_id=user_id,
+        db=db,
+    )
+    return ArchiveToggleSchema(product_id=product_id, is_archive=is_archive)
+
+
+@app.put("/{product_id}/toggle_favourite", response_model=FavoriteToggleSchema)
+async def toggle_favorite(
+    product_id: int,
+    user_id: int = Depends(get_current_user_id),
+    db: AsyncSession = Depends(get_db),
+):
+    is_favorite = await CatalogRepo.toggle_favorite(
+        product_id=product_id,
+        user_id=user_id,
+        db=db,
+    )
+    return FavoriteToggleSchema(product_id=product_id, is_favorite=is_favorite)
+
+
+mimetypes.add_type("image/webp", ".webp")
+mimetypes.add_type("image/jpeg", ".jpg")
+mimetypes.add_type("image/png", ".png")
+app.mount("/media", StaticFiles(directory=MEDIA_DIR), name="media")

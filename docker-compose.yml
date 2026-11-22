@@ -1,0 +1,126 @@
+services:
+  rabbitmq:
+    image: rabbitmq:3-management
+    container_name: rabbitmq_shopsy
+    ports: 
+      - "5672:5672"
+      - "15672:15672"
+  redis:
+    image: redis:alpine
+    container_name: shopsy_redis
+    ports:
+      - "127.0.0.1:6380:6379"
+  shopsy-users-service:
+    build:
+      context: ./users-service
+      dockerfile: Dockerfile
+    container_name: users_app
+    env_file:
+      - ./users-service/.env
+    ports:
+      - "8001:8000"
+    environment:
+      - DB_HOST=users-db
+      - DB_PORT=5432
+      - REDIS_HOST=redis
+    volumes:
+      - media_data:/app/media 
+    depends_on:
+      users-db:
+        condition: service_healthy
+  users-db:
+    image: postgres:15-alpine
+    container_name: users_postgres
+    ports:
+      - "127.0.0.1:5451:5432"
+    env_file:
+      - ./users-service/.env 
+    volumes:
+      - users_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  shopsy-notifications-service:
+    build:
+      context: ./notifications-service
+      dockerfile: Dockerfile
+    container_name: notifications_app
+    env_file:
+      - ./notifications-service/.env
+    ports:
+      - "8002:8000"
+    environment:
+      - DB_HOST=notifications-db
+      - DB_PORT=5432
+    depends_on:
+      notifications-db:
+        condition: service_healthy
+
+  notifications-db:
+    image: postgres:15-alpine
+    container_name: notifications_postgres
+    ports:
+      - "127.0.0.1:5452:5432"
+    env_file:
+      - ./notifications-service/.env 
+    volumes:
+      - notifications_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  shopsy-catalog-service:
+    build:
+      context: ./catalog-service
+      dockerfile: Dockerfile
+    container_name: catalog_app
+    env_file:
+      - ./catalog-service/.env
+    ports:
+      - "8003:8000"
+    environment:
+      - DB_HOST=catalog-db
+      - DB_PORT=5432
+    volumes:
+      - catalog_media:/app/media       
+    depends_on:
+      catalog-db:                       
+        condition: service_healthy
+
+  catalog-db:
+    image: postgres:15-alpine
+    container_name: catalog_postgres
+    ports:
+      - "127.0.0.1:5453:5432"
+    env_file:
+      - ./catalog-service/.env 
+    volumes:
+      - catalog_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  shopsy-api-gateway-service:
+    build:
+      context: ./api-gateway
+      dockerfile: Dockerfile
+    container_name: api_gateway
+    env_file:
+      - ./api-gateway/.env
+    ports:
+      - "8004:8000"
+
+
+volumes:
+  users_pgdata:
+  notifications_pgdata:
+  catalog_pgdata:
+  media_data:
+  catalog_media: 

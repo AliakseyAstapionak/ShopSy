@@ -1,0 +1,10 @@
+fastapi
+uvicorn 
+pydantic
+pydantic_settings
+pydantic[email]
+asyncpg
+sqlalchemy
+sqlalchemy[asyncio]
+alembic
+aio_pika

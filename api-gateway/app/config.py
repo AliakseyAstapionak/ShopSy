@@ -1,0 +1,97 @@
+from pathlib import Path
+from typing import Dict, Literal, Set
+from pydantic_settings import BaseSettings, SettingsConfigDict
+import re
+
+ENV_FILE = Path(__file__).resolve().parent.parent / '.env'
+
+
+class URLSettings(BaseSettings):
+    USERS_URL: str
+    CATALOG_URL: str  
+    NOTIFICATIONS_URL: str
+
+    model_config = SettingsConfigDict(env_file=ENV_FILE, extra='ignore')
+
+
+urlsettings = URLSettings()
+
+
+ROUTES = {
+    # словарь где первой части url apigateway сопостовляется base_url самого сервиса
+    "users": urlsettings.USERS_URL,
+    "catalog": urlsettings.CATALOG_URL,
+    'notifications': urlsettings.NOTIFICATIONS_URL
+
+}
+
+UserRole = Literal['public', 'customer', 'provider', 'admin']
+
+AVAILABILITY: Dict[tuple, set[UserRole]] = {
+    # Словарь где соответствующему url в apigateway сопоставляются допустимые роли
+    
+    # users
+    ("POST", "users/login"): {'public'},
+
+    ("POST", "users/registration"): {'public'},
+    ("POST", "users/registration/as_provider"): {'customer'},
+
+    ("POST", "users/logout"): {'customer', 'provider', 'admin'},
+
+    ("GET", "users/me/avatar"): {'customer', 'provider', 'admin'} ,
+    ("PUT", "users/me/avatar"): {'customer', 'provider', 'admin'}, 
+
+    ("GET", "users/me"): {'customer', 'provider', 'admin'},
+    ("GET", "users/me/settings"):  {'customer', 'provider', 'admin'},
+
+
+    
+    # catalog
+    ("POST", "catalog"): {'provider', 'admin'},
+    ("GET", 'catalog'): {'public'},
+    ("GET", "catalog/my_archive"): {'provider', 'admin'},
+    ("GET", "catalog/my_favourites"): {'customer', 'provider', 'admin'},
+
+    # notifications
+    ("GET", 'notifications'): {'admin'},
+    ("GET", 'notifications/my'): {'customer', 'provider', 'admin'},
+
+    # media
+}
+
+PATTERN_AVAILABILITY: Dict[tuple, set[UserRole]] = {
+    # media 
+
+    # users/media/avatars/{name}
+    ("GET", r"users/media/avatars/[^/]+"): {'public'},
+    
+    ("GET", r"^/?users/\d+$"): {"public"},
+    ("GET", r"^/?users/\d+/avatar$"): {"public"},
+
+    ("GET", r"^/?catalog/\d+$"): {"public"},
+    ("GET", r"^/?catalog/media/products/[^/]+$"): {"public"},
+    ("POST", r"^/?catalog/\d+/photos$"): {"provider", "admin"},
+    ("DELETE", r"^/?catalog/\d+/photos/\d+$"): {"provider", "admin"},
+    ("PUT", r"^/?catalog/\d+/toggle_favourite$"): {"customer", 'provider', 'admin'},
+    ("PUT", r"^/?catalog/\d+/toggle_archive$"): {"customer", 'provider', 'admin'},
+
+}
+
+
+def get_roles(route_key: tuple[str, str]) -> set[UserRole]:
+    method, full_path = route_key
+
+    for (rule_method, pattern), roles in PATTERN_AVAILABILITY.items():
+        if rule_method == method and re.fullmatch(pattern, full_path):
+            return roles         
+
+    return AVAILABILITY.get(route_key, set())
+
+
+class JWTSettings(BaseSettings):
+    JWT_SECRET_KEY: str
+
+    model_config = SettingsConfigDict(env_file=ENV_FILE, extra='ignore')
+
+
+jwtsettings = JWTSettings()

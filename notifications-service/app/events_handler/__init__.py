@@ -1,0 +1,2 @@
+from .users_handler import handle_users_event, on_user_logged_in, on_registrate_as_provider
+from .catalog_handler import handle_catalog_event, on_product_created

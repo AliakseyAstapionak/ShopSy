@@ -1,0 +1,71 @@
+from datetime import datetime
+import sqlalchemy as sa
+from sqlalchemy import (CheckConstraint, DateTime, Float, ForeignKey, Integer, SmallInteger, String, Text,
+                        Boolean, UniqueConstraint, func)
+from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
+
+
+MAX_PHOTOS = 5   # не больше 5 фото у товара (лимит дублируется CHECK-ограничением в БД)
+
+
+class Base(DeclarativeBase):
+    pass
+
+
+class ProductModel(Base):
+    __tablename__ = "products"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    user_id: Mapped[int] = mapped_column(Integer, index=True, nullable=False)
+    name: Mapped[str] = mapped_column(String(100), nullable=False)
+    type: Mapped[str] = mapped_column(String(50), nullable=False)
+    description: Mapped[str | None] = mapped_column(Text, nullable=True)
+    price: Mapped[float] = mapped_column(Float, nullable=False)
+    archived: Mapped[bool] = mapped_column(Boolean, default=False, server_default=sa.false())
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+    photos: Mapped[list["ProductPhotoModel"]] = relationship(
+        back_populates="product",
+        order_by="ProductPhotoModel.position",
+        cascade="all, delete-orphan",
+        lazy="selectin",
+    )
+
+
+class ProductPhotoModel(Base):
+    __tablename__ = "product_photos"
+    __table_args__ = (
+        UniqueConstraint("product_id", "position", name="uq_product_photos_product_position",
+                         deferrable=True, initially="DEFERRED"),
+        CheckConstraint(f"position BETWEEN 0 AND {MAX_PHOTOS - 1}", name="ck_product_photos_position"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    product_id: Mapped[int] = mapped_column(
+        ForeignKey("products.id", ondelete="CASCADE"), index=True, nullable=False
+    )
+    position: Mapped[int] = mapped_column(SmallInteger, nullable=False)
+    storage_key: Mapped[str] = mapped_column(String(255), nullable=False)
+    content_type: Mapped[str] = mapped_column(String(50), nullable=False)
+    size_bytes: Mapped[int] = mapped_column(Integer, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
+
+    product: Mapped["ProductModel"] = relationship(back_populates="photos")
+
+
+class FavoriteModel(Base):
+    __tablename__ = "favorites"
+
+    user_id: Mapped[int] = mapped_column(Integer, index=True, primary_key=True)
+    product_id: Mapped[int] = mapped_column(
+        ForeignKey("products.id", ondelete="CASCADE"),
+        primary_key=True,
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
+
+    product: Mapped["ProductModel"] = relationship(lazy="selectin")

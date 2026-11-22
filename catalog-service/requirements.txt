@@ -1,0 +1,16 @@
+fastapi
+uvicorn 
+pydantic
+pydantic_settings
+pydantic[email]
+asyncpg
+PyJWT
+bcrypt
+sqlalchemy
+sqlalchemy[asyncio]
+alembic
+aio_pika
+redis
+pillow
+python-multipart
+aiofiles
