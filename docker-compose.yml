@@ -2,19 +2,29 @@ services:
   rabbitmq:
     image: rabbitmq:3-management
     container_name: rabbitmq_shopsy
-    ports: 
+    ports:
       - "5672:5672"
       - "15672:15672"
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 5s
+      timeout: 10s
+      retries: 12
+      start_period: 10s
+
   redis:
     image: redis:alpine
     container_name: shopsy_redis
     ports:
       - "127.0.0.1:6380:6379"
+
+  # ---------- users ----------
   shopsy-users-service:
     build:
       context: ./users-service
       dockerfile: Dockerfile
     container_name: users_app
+    restart: on-failure
     env_file:
       - ./users-service/.env
     ports:
@@ -24,17 +34,22 @@ services:
       - DB_PORT=5432
       - REDIS_HOST=redis
     volumes:
-      - media_data:/app/media 
+      - media_data:/app/media
     depends_on:
       users-db:
         condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+      redis:
+        condition: service_started
+
   users-db:
     image: postgres:15-alpine
     container_name: users_postgres
     ports:
       - "127.0.0.1:5451:5432"
     env_file:
-      - ./users-service/.env 
+      - ./users-service/.env
     volumes:
       - users_pgdata:/var/lib/postgresql/data
     healthcheck:
@@ -43,11 +58,13 @@ services:
       timeout: 5s
       retries: 5
 
+  # ---------- notifications ----------
   shopsy-notifications-service:
     build:
       context: ./notifications-service
       dockerfile: Dockerfile
     container_name: notifications_app
+    restart: on-failure
     env_file:
       - ./notifications-service/.env
     ports:
@@ -58,6 +75,8 @@ services:
     depends_on:
       notifications-db:
         condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
 
   notifications-db:
     image: postgres:15-alpine
@@ -65,7 +84,7 @@ services:
     ports:
       - "127.0.0.1:5452:5432"
     env_file:
-      - ./notifications-service/.env 
+      - ./notifications-service/.env
     volumes:
       - notifications_pgdata:/var/lib/postgresql/data
     healthcheck:
@@ -74,11 +93,13 @@ services:
       timeout: 5s
       retries: 5
 
+  # ---------- catalog ----------
   shopsy-catalog-service:
     build:
       context: ./catalog-service
       dockerfile: Dockerfile
     container_name: catalog_app
+    restart: on-failure
     env_file:
       - ./catalog-service/.env
     ports:
@@ -87,9 +108,11 @@ services:
       - DB_HOST=catalog-db
       - DB_PORT=5432
     volumes:
-      - catalog_media:/app/media       
+      - catalog_media:/app/media
     depends_on:
-      catalog-db:                       
+      catalog-db:
+        condition: service_healthy
+      rabbitmq:
         condition: service_healthy
 
   catalog-db:
@@ -98,7 +121,7 @@ services:
     ports:
       - "127.0.0.1:5453:5432"
     env_file:
-      - ./catalog-service/.env 
+      - ./catalog-service/.env
     volumes:
       - catalog_pgdata:/var/lib/postgresql/data
     healthcheck:
@@ -107,20 +130,57 @@ services:
       timeout: 5s
       retries: 5
 
+  # ---------- orders ----------
+  shopsy-orders-service:
+    build:
+      context: ./orders-service
+      dockerfile: Dockerfile
+    container_name: orders_app
+    restart: on-failure
+    env_file:
+      - ./orders-service/.env
+    ports:
+      - "8005:8000"
+    environment:
+      - DB_HOST=orders-db
+      - DB_PORT=5432
+    depends_on:
+      orders-db:                        # было users-db
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+
+  orders-db:
+    image: postgres:15-alpine
+    container_name: orders_postgres
+    ports:
+      - "127.0.0.1:5454:5432"
+    env_file:
+      - ./orders-service/.env
+    volumes:
+      - orders_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  # ---------- gateway ----------
   shopsy-api-gateway-service:
     build:
       context: ./api-gateway
       dockerfile: Dockerfile
     container_name: api_gateway
+    restart: on-failure
     env_file:
       - ./api-gateway/.env
     ports:
       - "8004:8000"
 
-
 volumes:
   users_pgdata:
   notifications_pgdata:
   catalog_pgdata:
+  orders_pgdata:
   media_data:
-  catalog_media: 
+  catalog_media:

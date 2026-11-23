@@ -16,7 +16,7 @@ import asyncio
 import mimetypes
 
 MEDIA_DIR.mkdir(parents=True, exist_ok=True)
-
+MAX_IDS = 100
 
 
 @asynccontextmanager
@@ -60,6 +60,7 @@ async def get_my_favourite(filters: Annotated[FiltersSchema, Query()], user_id =
 async def get_archive(filters: Annotated[FiltersSchema, Query()], user_id = Depends(get_current_user_id), db: AsyncSession = Depends(get_db)):
     catalog, total = await CatalogRepo.get_my_archive(filters=filters, user_id=user_id, db=db)
     return {'catalog': catalog, 'total': total}
+
 
 # TODO сделат ьтак чтобы показывало имя продавца а не айди
 # TODO сделать поиск продавцов
@@ -120,6 +121,24 @@ async def toggle_favorite(
         db=db,
     )
     return FavoriteToggleSchema(product_id=product_id, is_favorite=is_favorite)
+
+
+@app.get('/internal/products', response_model=CatalogResponseSchema)
+async def get_products_by_ids(
+    ids: Annotated[str, Query(description="id товаров через запятую")],
+    db: AsyncSession = Depends(get_db),
+):
+    try:
+        id_list = list({int(x) for x in ids.split(",") if x.strip()})
+    except ValueError:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "ids: числа через запятую")
+    if not id_list:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "Список ids пуст")
+    if len(id_list) > MAX_IDS:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, f"Не больше {MAX_IDS} товаров за раз")
+
+    products = await CatalogRepo.get_products_by_ids(id_list, db)
+    return {"products": products}
 
 
 mimetypes.add_type("image/webp", ".webp")

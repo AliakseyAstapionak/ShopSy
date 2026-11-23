@@ -1,15 +1,10 @@
 from fastapi import APIRouter, HTTPException, status, Depends, Request, File, UploadFile
-from app.schemas import SettingsResponseSchema
-from app.dependencies import get_db, get_current_user_id
+from app.dependencies import get_db 
 from sqlalchemy.ext.asyncio import AsyncSession
 from app.sequrity import check_confidence_settings
 from app.config import urlsettings
 from app.repositories.users import UsersRepo
 from app.repositories.photos import PhotosRepo
-from app.photos import (check_size_photo, check_format_image, make_key, InvalidImageError,
-                        save_photo_to_file, delete_file, build_url)
-import asyncio
-
 
 
 router = APIRouter(prefix='/{user_id}')

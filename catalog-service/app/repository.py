@@ -205,3 +205,8 @@ class CatalogRepo:
         await db.commit()
         await db.refresh(product, ["photos"])
         return product, key
+
+    @staticmethod
+    async def get_products_by_ids(ids: list[int], db: AsyncSession) -> list[ProductModel]:
+        res = await db.execute(select(ProductModel).where(ProductModel.id.in_(ids)))
+        return list(res.scalars().all())

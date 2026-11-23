@@ -10,6 +10,7 @@ class URLSettings(BaseSettings):
     USERS_URL: str
     CATALOG_URL: str  
     NOTIFICATIONS_URL: str
+    ORDERS_URL: str
 
     model_config = SettingsConfigDict(env_file=ENV_FILE, extra='ignore')
 
@@ -21,7 +22,8 @@ ROUTES = {
     # словарь где первой части url apigateway сопостовляется base_url самого сервиса
     "users": urlsettings.USERS_URL,
     "catalog": urlsettings.CATALOG_URL,
-    'notifications': urlsettings.NOTIFICATIONS_URL
+    'notifications': urlsettings.NOTIFICATIONS_URL,
+    "orders": urlsettings.ORDERS_URL
 
 }
 
@@ -29,7 +31,7 @@ UserRole = Literal['public', 'customer', 'provider', 'admin']
 
 AVAILABILITY: Dict[tuple, set[UserRole]] = {
     # Словарь где соответствующему url в apigateway сопоставляются допустимые роли
-    
+
     # users
     ("POST", "users/login"): {'public'},
 
@@ -38,15 +40,13 @@ AVAILABILITY: Dict[tuple, set[UserRole]] = {
 
     ("POST", "users/logout"): {'customer', 'provider', 'admin'},
 
-    ("GET", "users/me/avatar"): {'customer', 'provider', 'admin'} ,
-    ("PUT", "users/me/avatar"): {'customer', 'provider', 'admin'}, 
+    ("GET", "users/me/avatar"): {'customer', 'provider', 'admin'},
+    ("PUT", "users/me/avatar"): {'customer', 'provider', 'admin'},
     ("DELETE", "users/me/avatar"): {'customer', 'provider', 'admin'},
 
     ("GET", "users/me"): {'customer', 'provider', 'admin'},
-    ("GET", "users/me/settings"):  {'customer', 'provider', 'admin'},
+    ("GET", "users/me/settings"): {'customer', 'provider', 'admin'},
 
-
-    
     # catalog
     ("POST", "catalog"): {'provider', 'admin'},
     ("GET", 'catalog'): {'public'},
@@ -57,15 +57,18 @@ AVAILABILITY: Dict[tuple, set[UserRole]] = {
     ("GET", 'notifications'): {'admin'},
     ("GET", 'notifications/my'): {'customer', 'provider', 'admin'},
 
-    # media
+    # orders
+    ("GET", "orders/basket"): {'customer', 'provider', 'admin'},      # показать корзину
+    ("PUT", "orders/basket"): {'customer', 'provider', 'admin'},      # добавить позицию
+    ("DELETE", "orders/basket"): {'customer', 'provider', 'admin'},   # очистить корзину
 }
 
 PATTERN_AVAILABILITY: Dict[tuple, set[UserRole]] = {
-    # media 
+    # media
 
     # users/media/avatars/{name}
     ("GET", r"users/media/avatars/[^/]+"): {'public'},
-    
+
     ("GET", r"^/?users/\d+$"): {"public"},
     ("GET", r"^/?users/\d+/avatar$"): {"public"},
 
@@ -76,8 +79,9 @@ PATTERN_AVAILABILITY: Dict[tuple, set[UserRole]] = {
     ("PUT", r"^/?catalog/\d+/toggle_favourite$"): {"customer", 'provider', 'admin'},
     ("PUT", r"^/?catalog/\d+/toggle_archive$"): {"customer", 'provider', 'admin'},
 
+    # orders: DELETE /gateway/orders/basket/{product_id}
+    ("DELETE", r"^/?orders/basket/\d+$"): {"customer", 'provider', 'admin'},
 }
-
 
 def get_roles(route_key: tuple[str, str]) -> set[UserRole]:
     method, full_path = route_key
