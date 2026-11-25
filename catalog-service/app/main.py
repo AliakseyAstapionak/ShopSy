@@ -5,7 +5,7 @@ from app.dependencies import get_db, get_current_user_id, get_publisher, get_cur
 from app.repository import CatalogRepo
 from app.publish_events import EventPublisher
 from app.schemas import (CatalogResponseSchema, ProductResponseSchema, CreateProductSchema, 
-                         FiltersSchema, FavoriteToggleSchema, ArchiveToggleSchema)
+                         FiltersSchema, FavoriteToggleSchema, ArchiveToggleSchema, InternalProductsSchema)
 from app.rabbitmq import connect_rabbitmq, declare_exchange
 from app.database import engine
 from app.photos import (MEDIA_DIR, check_size_photo, check_format_image, make_key, save_photo_to_file,
@@ -123,7 +123,7 @@ async def toggle_favorite(
     return FavoriteToggleSchema(product_id=product_id, is_favorite=is_favorite)
 
 
-@app.get('/internal/products', response_model=CatalogResponseSchema)
+@app.get('/internal/products', response_model=InternalProductsSchema)
 async def get_products_by_ids(
     ids: Annotated[str, Query(description="id товаров через запятую")],
     db: AsyncSession = Depends(get_db),

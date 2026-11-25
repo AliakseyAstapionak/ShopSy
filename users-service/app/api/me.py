@@ -80,6 +80,7 @@ async def get_user_settings(user_id: int = Depends(get_current_user_id), db: Asy
     settings = await UsersRepo.get_user_settings(user_id=user_id, db=db)
     return {'settings': settings}
 
+# TODO добавить ищменение настроек
 @router.put('/settings')
 async def put_user_settings():
     ...

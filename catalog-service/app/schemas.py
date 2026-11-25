@@ -44,6 +44,9 @@ class CatalogResponseSchema(BaseModel):
     catalog: list[ProductSchema]
     total: int
 
+class InternalProductsSchema(BaseModel):
+    products: list[ProductSchema]
+
 class FavoriteToggleSchema(BaseModel):
     product_id: int
     is_favorite: bool

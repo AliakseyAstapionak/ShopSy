@@ -1,5 +1,6 @@
 from pydantic import BaseModel, ConfigDict, Field
-
+from decimal import Decimal
+from datetime import datetime
 
 class ItemSchema(BaseModel):
     product_id: int = Field(gt=0)
@@ -44,3 +45,27 @@ class BasketItemOut(BaseModel):
 
     product_id: int
     quantity: int
+
+class OrderItemSchema(BaseModel):
+
+    product_id: int
+    unit_price: Decimal
+    quantity: int = Field(ge=1, le=1000)
+    seller_id: int
+
+class CreateOrderItemSchema(BaseModel):
+    product_id: int
+    quantity: int
+
+class CreateOrderSchema(BaseModel):
+    items: list[CreateOrderItemSchema] = Field(min_length=1)
+    from_basket: bool = False 
+
+class OrderOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    status: str
+    total: Decimal
+    created_at: datetime
+    items: list[OrderItemSchema]

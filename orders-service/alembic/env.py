@@ -5,7 +5,7 @@ from sqlalchemy import pool
 from sqlalchemy.engine import Connection
 from sqlalchemy.ext.asyncio import async_engine_from_config
 from app.config import dbsettings
-from app.models import Base, BasketItemModel, BasketModel
+from app.models import Base, BasketItemModel
 
 from alembic import context
 

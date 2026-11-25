@@ -2,7 +2,7 @@ from fastapi import HTTPException, status
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import func
 from sqlalchemy.dialects.postgresql import insert
-from app.models import BasketModel, BasketItemModel
+from app.models import BasketItemModel
 from app.schemas import ItemSchema 
 from sqlalchemy import select, delete
 
@@ -12,13 +12,13 @@ MAX_QTY = 1000
 class BasketRepo:
 
     @staticmethod
-    async def get_basket(user_id: int, db: AsyncSession) -> BasketModel:
-        res = await db.execute(select(BasketModel).where(BasketModel.user_id == user_id))
-        basket = res.scalar_one_or_none()
-        if basket is None:
-            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Корзина не найдена")
-        
-        return basket
+    async def get_items(user_id: int, db: AsyncSession) -> list[BasketItemModel]:
+        res = await db.execute(
+            select(BasketItemModel)
+            .where(BasketItemModel.user_id == user_id)
+            .order_by(BasketItemModel.created_at, BasketItemModel.product_id)
+        )
+        return list(res.scalars().all())
 
     @staticmethod
     async def add_item(user_id: int, item: ItemSchema, db: AsyncSession) -> BasketItemModel:
@@ -54,3 +54,14 @@ class BasketRepo:
     async def clear(user_id: int, db: AsyncSession) -> None:
         await db.execute(delete(BasketItemModel).where(BasketItemModel.user_id == user_id))
         await db.commit()
+
+    @staticmethod
+    async def remove_items(db: AsyncSession, user_id: int, product_ids: list[int]) -> None:
+        if not product_ids:
+            return
+        await db.execute(
+            delete(BasketItemModel).where(
+                BasketItemModel.user_id == user_id,
+                BasketItemModel.product_id.in_(product_ids),
+            )
+        )

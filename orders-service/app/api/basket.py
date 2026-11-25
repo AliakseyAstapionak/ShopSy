@@ -17,8 +17,7 @@ async def get_basket(
     db: AsyncSession = Depends(get_db),
     catalog_client: CatalogClient = Depends(get_catalog),
 ):
-    basket = await BasketRepo.get_basket(user_id=user_id, db=db)
-    rows = basket.items if basket else []
+    rows = await BasketRepo.get_items(user_id=user_id, db=db)
     items = list((await catalog_client.get_products(rows)).values())
     total = sum(i["product"]["price"] * i["quantity"] for i in items if i["available"])
     return {"items": items, "count": len(items), "total": round(total, 2)}

@@ -16,7 +16,7 @@ async def verify_user(request: Request, roles: set) -> int:
     except jwt.PyJWTError:
         raise HTTPException(401, "Невалидный токен")
     if res['role'] not in roles:
-        raise HTTPException(status_code=status.HTTP_405_METHOD_NOT_ALLOWED, detail="Этот метод вам недоступен!")
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Этот метод вам недоступен!")
     return int(res['uid'])
 
 async def get_user_id_public(request: Request) -> int | None:
