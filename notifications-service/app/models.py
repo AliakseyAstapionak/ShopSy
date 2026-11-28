@@ -11,6 +11,10 @@ class NotificationTypeEnum(StrEnum):
     USER_LOGGED_IN = "user.logged_in"
     PRODUCT_CREATED='product.created'
     REGISTRATE_AS_PROViDER="user.registrate_as_provider"
+    ORDER_CREATED='orders.created'
+    PAYMENT_CREATED='payment.created'
+    PAYMENT_SUCCEEDED='payment.succeeded'
+    PAYMENT_EXPIRED='payment.expired'
 
 
 class NotificationLevelEnum(StrEnum):

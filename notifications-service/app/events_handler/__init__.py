@@ -1,2 +1,4 @@
 from .users_handler import handle_users_event, on_user_logged_in, on_registrate_as_provider
 from .catalog_handler import handle_catalog_event, on_product_created
+from .order_handler import handle_orders_event, on_order_created
+from .payments_handler import handle_payments_event, on_payment_created, on_payment_succeeded, on_payment_expired

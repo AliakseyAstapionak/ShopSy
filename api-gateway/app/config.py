@@ -11,6 +11,7 @@ class URLSettings(BaseSettings):
     CATALOG_URL: str  
     NOTIFICATIONS_URL: str
     ORDERS_URL: str
+    PAYMENTS_URL: str
 
     model_config = SettingsConfigDict(env_file=ENV_FILE, extra='ignore')
 
@@ -23,7 +24,8 @@ ROUTES = {
     "users": urlsettings.USERS_URL,
     "catalog": urlsettings.CATALOG_URL,
     'notifications': urlsettings.NOTIFICATIONS_URL,
-    "orders": urlsettings.ORDERS_URL
+    "orders": urlsettings.ORDERS_URL,
+    "payments": urlsettings.PAYMENTS_URL
 
 }
 
@@ -61,6 +63,9 @@ AVAILABILITY: Dict[tuple, set[UserRole]] = {
     ("GET", "orders/basket"): {'customer', 'provider', 'admin'},      # показать корзину
     ("PUT", "orders/basket"): {'customer', 'provider', 'admin'},      # добавить позицию
     ("DELETE", "orders/basket"): {'customer', 'provider', 'admin'},   # очистить корзину
+
+    ("POST", "orders/order"): {'customer', 'provider', 'admin'},          # оформить заказ
+    ("GET", "orders/order"): {'customer', 'provider', 'admin'},           # список моих заказов
 }
 
 PATTERN_AVAILABILITY: Dict[tuple, set[UserRole]] = {
@@ -79,8 +84,13 @@ PATTERN_AVAILABILITY: Dict[tuple, set[UserRole]] = {
     ("PUT", r"^/?catalog/\d+/toggle_favourite$"): {"customer", 'provider', 'admin'},
     ("PUT", r"^/?catalog/\d+/toggle_archive$"): {"customer", 'provider', 'admin'},
 
-    # orders: DELETE /gateway/orders/basket/{product_id}
     ("DELETE", r"^/?orders/basket/\d+$"): {"customer", 'provider', 'admin'},
+    ("GET", r"^/?orders/order/\d+$"): {"customer", 'provider', 'admin'},
+
+    # payments: ссылка на оплату открывается по токену, который знает только владелец заказа
+    ("GET", r"^/?payments/pay/[^/]+$"): {"public"},
+    ("GET", r"^/?payments/pay/[^/]+/info$"): {"public"},
+    ("POST", r"^/?payments/pay/[^/]+/confirm$"): {"public"},
 }
 
 def get_roles(route_key: tuple[str, str]) -> set[UserRole]:

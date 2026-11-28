@@ -10,3 +10,13 @@ class NotificationRepo:
         q = select(NotificationModel)
         res = await db.execute(q)
         return list(res.scalars().all())
+
+    @staticmethod
+    async def get_user_notifications(db: AsyncSession, user_id: int) -> list[NotificationModel]:
+        q = (
+            select(NotificationModel)
+            .where(NotificationModel.user_id == user_id)
+            .order_by(NotificationModel.id.desc())
+        )
+        res = await db.execute(q)
+        return list(res.scalars().all())

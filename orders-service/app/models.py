@@ -58,7 +58,7 @@ class OrderModel(Base):
         )
     id: Mapped[int] = mapped_column(primary_key=True)
     user_id: Mapped[int] = mapped_column(index=True) 
-    status: Mapped[OrderStatus] = mapped_column(String, default=OrderStatus.NEW, server_default=OrderStatus.NEW.value,)
+    status: Mapped[OrderStatus] = mapped_column(String, default=OrderStatus.PENDING, server_default=OrderStatus.NEW.value,)
     total: Mapped[Decimal] = mapped_column(Numeric(12, 2))   
 
     items: Mapped[list["OrderItemModel"]] = relationship(
@@ -66,3 +66,8 @@ class OrderModel(Base):
     )
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
+
+
+class PaymentEventTypeEnum(str, enum.Enum):
+    PAYMENT_SUCCEEDED = 'payment.succeeded'
+    PAYMENT_EXPIRED = 'payment.expired'

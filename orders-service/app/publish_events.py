@@ -1,10 +1,14 @@
 import json
 import uuid
 from datetime import datetime, timezone
+from app.models import OrderStatus
+from decimal import Decimal
 
 import aio_pika
 from aio_pika.abc import AbstractExchange
 
+
+ON_ORDER_CREATED_ROUTING_KEY='orders.created'
 
 class EventPublisher:
     def __init__(self, exchange: AbstractExchange):
@@ -26,4 +30,10 @@ class EventPublisher:
                 message_id=event_id,
             ),
             routing_key=routing_key,
+        )
+
+    async def on_order_created(self, order_id: int, user_id: int, status: OrderStatus, total: Decimal):
+        await self.publish_event(
+            ON_ORDER_CREATED_ROUTING_KEY,
+            {'order_id': order_id, 'user_id': user_id, 'status': status, 'total': str(total)}
         )

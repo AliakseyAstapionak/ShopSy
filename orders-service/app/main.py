@@ -1,12 +1,16 @@
 from fastapi import FastAPI
 from contextlib import asynccontextmanager
 from app.publish_events import EventPublisher
-from app.rabbitmq import connect_rabbitmq, declare_exchange
+from app.rabbitmq import connect_rabbitmq, declare_exchange, declare_queue
+from app.events_handler import handle_payments_event
+from app.models import PaymentEventTypeEnum
 from app.config import urlsettings
 from app.client import CatalogClient
 from app.database import engine
 from app.api.basket import router as basket_router
 from app.api.orders import router as orders_router
+
+PAYMENTS_QUEUE_NAME = 'orders.payments_queue'
 
 
 
@@ -17,6 +21,17 @@ async def lifespan(app: FastAPI):
     exchange = await declare_exchange(channel)
     app.state.catalog = CatalogClient(urlsettings.CATALOG_URL)
     app.state.publisher = EventPublisher(exchange)
+
+    payments_queue = await declare_queue(
+        channel, exchange,
+        PAYMENTS_QUEUE_NAME,
+        [
+            PaymentEventTypeEnum.PAYMENT_SUCCEEDED,
+            PaymentEventTypeEnum.PAYMENT_EXPIRED,
+        ]
+    )
+    await payments_queue.consume(handle_payments_event)
+
     yield
     await app.state.catalog.close()
     await connection.close()

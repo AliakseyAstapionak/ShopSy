@@ -15,7 +15,7 @@ class CatalogClient:
             transport=httpx.AsyncHTTPTransport(retries=1),
         )
 
-    async def get_products(self, items: Sequence[BasketItemModel]) -> dict[int, dict]:
+    async def get_products(self, items: Sequence[BasketItemModel | CreateOrderItemSchema]) -> dict[int, dict]:
         if not items:
             return {}
         ids = [i.product_id for i in items]
@@ -47,7 +47,7 @@ class CatalogClient:
         product_id = item.product_id
         product = None
         try:
-            resp = await self._client.get(f'/catalog/{product_id}') 
+            resp = await self._client.get(f'/{product_id}') 
             if resp.status_code != 404:    
                 resp.raise_for_status()
                 product = resp.json()["product"]
