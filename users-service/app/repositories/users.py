@@ -22,6 +22,11 @@ class UsersRepo:
         return bool(res.scalar())
 
     @staticmethod
+    async def get_by_email(email: str, db: AsyncSession) -> UsersModel | None:
+        res = await db.execute(select(UsersModel).where(UsersModel.email == email))
+        return res.scalar()
+
+    @staticmethod
     async def create_user(username: str, email: str, hashed_pwd: str, db: AsyncSession) -> UsersModel:
         
         new_user = UsersModel(username=username, email=email, hashed_pwd=hashed_pwd, settings=UserSettingsModel())

@@ -1,5 +1,5 @@
 fastapi
-uvicorn 
+uvicorn
 pydantic
 pydantic_settings
 pydantic[email]
@@ -14,3 +14,4 @@ redis
 pillow
 python-multipart
 aiofiles
+aiosmtplib

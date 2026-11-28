@@ -10,7 +10,6 @@ import mimetypes
 
 from app.photos import MEDIA_DIR
 MEDIA_DIR.mkdir(parents=True, exist_ok=True) 
-# TODO добавить в таблицу роль и добавить в токен соответственно
 # TODO добавить функционал с is_active
 
 @asynccontextmanager
@@ -28,6 +27,7 @@ async def lifespan(app: FastAPI):
 app = FastAPI(lifespan=lifespan)
 app.include_router(registration_router)
 app.include_router(login_router)
+app.include_router(password_reset_router)
 app.include_router(me_router)
 app.include_router(others_router)
 

@@ -17,6 +17,11 @@ class RegistrateUserSchema(BaseModel):
     email: EmailStr
     password: str = Field(min_length=6)
 
+    @field_validator("email")
+    @classmethod
+    def lower_email(cls, value: str) -> str:
+        return value.lower()
+
     @field_validator("password")
     @classmethod
     def validate_password(cls, value: str) -> str:
@@ -30,7 +35,7 @@ class ProviderDataSchema(BaseModel):
     user_id: int
     shop_name: str
     shop_address: str
-    warehouse_address: str 
+    warehouse_address: str
 
 class UserSchema(BaseModel):
     model_config = ConfigDict(from_attributes=True)
@@ -53,7 +58,11 @@ class LoginSchema(BaseModel):
     password: str
 
 class LoginResponseSchema(BaseModel):
-    access_token: str
+    # если у пользователя включена 2FA: access_token = None, two_fa_required = True,
+    # а вход нужно завершить через POST /login/2fa
+    access_token: str | None = None
+    two_fa_required: bool = False
+    msg: str | None = None
 
 class SettingsSchema(BaseModel):
     id: int
@@ -65,6 +74,46 @@ class SettingsResponseSchema(BaseModel):
     settings: SettingsSchema
 
 
+# ---------- подтверждение почты / 2FA ----------
+class VerifyCodeSchema(BaseModel):
+    code: str = Field(pattern=r"^\d{6}$", description='6-значный код из письма')
+
+
+class MessageSchema(BaseModel):
+    msg: str
+
+
+class PasswordConfirmSchema(BaseModel):
+    password: str
+
+
+class ChangeEmailSchema(BaseModel):
+    new_email: EmailStr
+    current_password: str
+
+    @field_validator("new_email")
+    @classmethod
+    def lower_email(cls, value: str) -> str:
+        return value.lower()
+
+
+class ForgotPasswordSchema(BaseModel):
+    email: EmailStr
+
+    @field_validator("email")
+    @classmethod
+    def lower_email(cls, value: str) -> str:
+        return value.lower()
+
+
+class ResetPasswordSchema(BaseModel):
+    token: str = Field(min_length=20, max_length=200)
+    new_password: str = Field(min_length=6, max_length=128)
+
+    @field_validator("new_password")
+    @classmethod
+    def validate_new_password(cls, value: str) -> str:
+        return check_password_rules(value)
 
 
 class AsProviderRegistrationSchema(BaseModel):
@@ -76,13 +125,11 @@ class AsProviderResponseSchema(BaseModel):
     provider_data: ProviderDataSchema
 
 
-# ---------- изменение своих данных ----------
 class UpdateProfileSchema(BaseModel):
+    # почта меняется отдельно: POST /me/email + POST /me/email/confirm (с подтверждением кодом)
     model_config = ConfigDict(extra='forbid')
 
     username: str | None = Field(default=None, min_length=3, max_length=50, pattern=USERNAME_PATTERN)
-    email: EmailStr | None = None
-    current_password: str | None = None      # нужен только для смены почты
 
 
 class UpdateSettingsSchema(BaseModel):

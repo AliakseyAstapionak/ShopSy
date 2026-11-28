@@ -1,7 +1,9 @@
 from pathlib import Path
 from fastapi import FastAPI, HTTPException, status, Request, Response
 from fastapi.staticfiles import StaticFiles
+from fastapi.responses import RedirectResponse
 from contextlib import asynccontextmanager
+from urllib.parse import quote
 from app.client import AsyncClient
 from app.auth import verify_user, get_user_id_public
 from app.config import ROUTES, AVAILABILITY, get_roles
@@ -84,6 +86,15 @@ for method in HTTP_METHODS:
         operation_id=f"gateway_{method.lower()}",
         openapi_extra=extra,
     )
+
+
+# Ссылка из письма «Восстановление пароля» ведёт на {FRONTEND_URL}/reset_password?token=...
+# (так её собирает users-service). Фронт — одностраничное приложение на hash-маршрутах,
+# поэтому просто перекидываем на его страницу сброса пароля.
+@app.get("/reset_password", include_in_schema=False)
+async def reset_password_page(token: str = ""):
+    target = f"/#/reset?token={quote(token, safe='')}" if token else "/#/reset"
+    return RedirectResponse(target, status_code=303, headers={"Cache-Control": "no-store", "Referrer-Policy": "no-referrer"})
 
 
 # фронтенд: раздаём статику с корня (монтируем ПОСЛЕ всех маршрутов /gateway/...)

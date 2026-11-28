@@ -2,7 +2,7 @@ from typing import Literal
 from fastapi import HTTPException, Request, status
 from app.redis import redis_client
 
-Action = Literal["registration", "login", "change_password"]
+Action = Literal["registration", "login", "change_password", "two_fa"]
 
 MAX_FAILS = 5
 WINDOW_SECONDS = 300
@@ -24,7 +24,7 @@ async def register_fail(action: Action, request: Request, ident: str | None = No
         return
     async with redis_client.pipeline(transaction=True) as pipe:
         pipe.incr(key)
-        pipe.expire(key, WINDOW_SECONDS, nx=True) 
+        pipe.expire(key, WINDOW_SECONDS, nx=True)
         await pipe.execute()
 
 
