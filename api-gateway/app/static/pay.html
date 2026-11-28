@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 32 32%27%3E%3Crect width=%2732%27 height=%2732%27 rx=%258%27 fill=%27%235b5bf0%27/%3E%3Ctext x=%2716%27 y=%2723%27 font-size=%2720%27 font-family=%27sans-serif%27 font-weight=%27700%27 text-anchor=%27middle%27 fill=%27white%27%3ES%3C/text%3E%3C/svg%3E">
+<title>Оплата заказа — Shopsy</title>
+<link rel="stylesheet" href="/style.css?v=9">
+</head>
+<body>
+<header><a class="logo" href="/">Shopsy</a><nav><a href="/#/orders">Мои заказы</a></nav></header>
+<main class="paywrap"><div class="paybox" id="box"><div class="paysk"></div></div></main>
+<script>
+/* Страница оплаты. Ссылка: /pay.html?token=…  (токен знает только владелец заказа, вход в аккаунт не нужен).
+   Данные берём у payments-service через гейтвей: GET /gateway/payments/pay/{token}/info, оплата — POST …/confirm. */
+(function () {
+  var box = document.getElementById('box');
+  var token = new URLSearchParams(location.search).get('token');
+  var base = '/gateway/payments/pay/' + encodeURIComponent(token || '');
+  var timer = null;
+
+  function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
+    return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+  function money(a, cur) {
+    try { return new Intl.NumberFormat('ru-RU', { style: 'currency', currency: cur }).format(a); }
+    catch (e) { return Number(a).toFixed(2) + ' ' + cur; }
+  }
+  function when(d) { return new Date(d).toLocaleString('ru-RU', { day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' }); }
+  var orders = '<a class="btn ghost" href="/#/orders">К моим заказам</a>';
+
+  function result(kind, title, text, extra) {
+    clearInterval(timer);
+    var ico = { ok: ['okc', '✓'], bad: ['badc', '✕'], wait: ['wait', '⏱'] }[kind];
+    box.innerHTML = '<div class="ico ' + ico[0] + '" aria-hidden="true">' + ico[1] + '</div><h1>' + esc(title) + '</h1><p class="mu">' + esc(text) + '</p>' + (extra || orders);
+    document.title = title + ' — Shopsy';
+  }
+  function expired(p) { result('wait', 'Время на оплату истекло', 'Заказ №' + p.order_id + ' не оплачен вовремя и будет отменён. Оформите заказ заново.', '<a class="btn" href="/">В каталог</a>' + orders); }
+  function paid(p, note) { result('ok', note || 'Заказ оплачен', 'Заказ №' + p.order_id + ' на сумму ' + money(p.amount, p.currency) + '. Мы сообщим о дальнейших шагах в уведомлениях.'); }
+
+  function pending(p) {
+    var end = new Date(p.expires_at).getTime();
+    box.innerHTML = '<h1>Заказ №' + p.order_id + '</h1><small class="mu">К оплате</small><div class="pr big">' + esc(money(p.amount, p.currency)) +
+      '</div><div class="left mu" id="left" role="timer"></div><button type="button" class="btn" id="pay">Оплатить</button><div class="err" id="err" role="alert"></div>';
+    document.title = 'Оплата заказа №' + p.order_id + ' — Shopsy';
+    var left = document.getElementById('left'), btn = document.getElementById('pay'), err = document.getElementById('err');
+    function tick() {
+      var s = Math.floor((end - Date.now()) / 1000);
+      if (s <= 0) { expired(p); return; }
+      var m = Math.floor(s / 60), r = s % 60;
+      left.textContent = 'Осталось ' + m + ':' + (r < 10 ? '0' : '') + r + ' · до ' + when(p.expires_at);
+      left.classList.toggle('low', s < 120);
+    }
+    tick(); timer = setInterval(tick, 1000);
+
+    btn.onclick = function () {
+      btn.disabled = true; err.textContent = ''; btn.textContent = 'Обработка…';
+      fetch(base + '/confirm', { method: 'POST' })
+        .then(function (r) { return r.json().catch(function () { return {}; }).then(function (d) { return { r: r, d: d }; }); })
+        .then(function (x) {
+          if (x.r.ok) { return paid(p, x.d.already_paid ? 'Заказ уже оплачен' : 'Оплата прошла успешно'); }
+          if (x.r.status === 409) { return expired(p); }
+          err.textContent = typeof x.d.detail === 'string' ? x.d.detail : 'Не удалось выполнить оплату';
+          btn.disabled = false; btn.textContent = 'Оплатить';
+        })
+        .catch(function () { err.textContent = 'Нет связи с сервером. Попробуйте ещё раз'; btn.disabled = false; btn.textContent = 'Оплатить'; });
+    };
+  }
+
+  if (!token) { result('bad', 'Ссылка недействительна', 'В адресе нет данных об оплате. Откройте ссылку из уведомления или со страницы заказа.'); return; }
+  fetch(base + '/info')
+    .then(function (r) { return r.json().catch(function () { return {}; }).then(function (d) { return { r: r, d: d }; }); })
+    .then(function (x) {
+      if (x.r.status === 404) { return result('bad', 'Ссылка недействительна', 'Такого платежа нет. Откройте ссылку из уведомления или со страницы заказа.'); }
+      if (!x.r.ok) { return result('bad', 'Не удалось загрузить платёж', typeof x.d.detail === 'string' ? x.d.detail : 'Попробуйте обновить страницу.', '<button type="button" class="btn" onclick="location.reload()">Обновить</button>'); }
+      if (x.d.status === 'succeeded') return paid(x.d);
+      if (x.d.status === 'expired') return expired(x.d);
+      pending(x.d);
+    })
+    .catch(function () { result('bad', 'Нет связи с сервером', 'Проверьте подключение и попробуйте ещё раз.', '<button type="button" class="btn" onclick="location.reload()">Обновить</button>'); });
+})();
+</script>
+</body>
+</html>
