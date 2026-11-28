@@ -1,10 +1,10 @@
-from fastapi import FastAPI, Depends
+from fastapi import FastAPI, Depends, HTTPException, status
 from contextlib import asynccontextmanager
 from sqlalchemy.ext.asyncio import AsyncSession
 from app.rabbitmq import connect_rabbitmq, declare_exchange, declare_queue
 from app.events_handler import handle_users_event, handle_catalog_event, handle_orders_event, handle_payments_event
 from app.dependencies import get_db, get_current_user_id
-from app.schemas import NotificationsResponseModel
+from app.schemas import MarkAllReadResponse, NotificationResponseModel, NotificationsResponseModel
 from app.models import NotificationTypeEnum
 from app.repository import NotificationRepo
 from app.database import engine
@@ -54,12 +54,36 @@ app = FastAPI(lifespan=lifespan)
 
 
 @app.get('/', response_model=NotificationsResponseModel)
-async def get_all_notification(db: AsyncSession = Depends(get_db)):
-    notifications = await NotificationRepo.get_all_notifications(db=db)
+async def get_all_notification(unread_only: bool = False, db: AsyncSession = Depends(get_db)):
+    notifications = await NotificationRepo.get_all_notifications(db=db, unread_only=unread_only)
     return {'notifications': notifications}
 
 
 @app.get('/my', response_model=NotificationsResponseModel)
-async def get_my_notification(user_id: int = Depends(get_current_user_id), db: AsyncSession = Depends(get_db)):
-    notifications = await NotificationRepo.get_user_notifications(db=db, user_id=user_id)
-    return {'notifications': notifications}
+async def get_my_notification(
+    unread_only: bool = False,
+    user_id: int = Depends(get_current_user_id),
+    db: AsyncSession = Depends(get_db),
+):
+    notifications = await NotificationRepo.get_user_notifications(db=db, user_id=user_id, unread_only=unread_only)
+    unread_count = await NotificationRepo.count_unread(db=db, user_id=user_id)
+    return {'notifications': notifications, 'unread_count': unread_count}
+
+
+@app.post('/my/read_all', response_model=MarkAllReadResponse)
+async def read_all_my_notifications(user_id: int = Depends(get_current_user_id), db: AsyncSession = Depends(get_db)):
+    updated = await NotificationRepo.mark_all_read(db=db, user_id=user_id)
+    return {'updated': updated}
+
+
+@app.patch('/{notification_id}/read', response_model=NotificationResponseModel)
+async def read_notification(
+    notification_id: int,
+    user_id: int = Depends(get_current_user_id),
+    db: AsyncSession = Depends(get_db),
+):
+    notification = await NotificationRepo.mark_read(db=db, user_id=user_id, notification_id=notification_id)
+    if notification is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, 'Уведомление не найдено')
+    unread_count = await NotificationRepo.count_unread(db=db, user_id=user_id)
+    return {'notification': notification, 'unread_count': unread_count}

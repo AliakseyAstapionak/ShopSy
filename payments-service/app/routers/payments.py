@@ -2,19 +2,21 @@ import logging
 from datetime import datetime, timezone
 
 from fastapi import APIRouter, Depends, HTTPException, status
-from fastapi.responses import HTMLResponse
+from fastapi.responses import RedirectResponse
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.dependencies import get_db, get_publisher
+from app.dependencies import get_current_user_id, get_db, get_publisher
 from app.models import PaymentModel, PaymentStatusEnum
-from app.pay_page import render_pay_page
 from app.publish_events import EventPublisher
-from app.schemas import PaymentConfirmResponse, PaymentInfoResponse
+from app.schemas import PaymentByOrderResponse, PaymentConfirmResponse, PaymentInfoResponse
 
 logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/pay", tags=["pay"])
+order_router = APIRouter(prefix="/order", tags=["order"])
+
+PAY_PAGE_PATH = "/pay.html"
 
 
 async def get_payment_by_token(
@@ -22,7 +24,7 @@ async def get_payment_by_token(
 ) -> PaymentModel:
     stmt = select(PaymentModel).where(PaymentModel.pay_token == token)
     if for_update:
-        # блокируем строку: второй одновременный запрос (двойной клик) будет ждать первого
+        # блокируем строку: второй одновременный запрос будет ждать первого
         stmt = stmt.with_for_update()
     payment = await db.scalar(stmt)
     if payment is None:
@@ -40,22 +42,7 @@ def get_actual_status(payment: PaymentModel) -> PaymentStatusEnum:
     return PaymentStatusEnum(payment.status)
 
 
-# страница, которую пользователь открывает по ссылке
-@router.get("/{token}", response_class=HTMLResponse)
-async def get_pay_page(
-    token: str,
-    db: AsyncSession = Depends(get_db),
-):
-    payment = await get_payment_by_token(db, token)
-    return render_pay_page(
-        order_id=payment.order_id,
-        amount=payment.amount,
-        currency=payment.currency,
-        state=get_actual_status(payment),
-    )
-
-
-# то же самое, но JSON (на случай если появится свой фронт)
+# данные для страницы оплаты
 @router.get("/{token}/info", response_model=PaymentInfoResponse)
 async def get_payment_info(
     token: str,
@@ -67,7 +54,6 @@ async def get_payment_info(
     return info
 
 
-# кнопка «Оплатить»
 @router.post("/{token}/confirm", response_model=PaymentConfirmResponse)
 async def confirm_payment(
     token: str,
@@ -122,3 +108,18 @@ async def confirm_payment(
         already_paid=False,
         message="Оплата прошла успешно",
     )
+
+
+# платёж по номеру заказа: нужен странице заказа, чтобы показать кнопку «Оплатить»
+@order_router.get("/{order_id}", response_model=PaymentByOrderResponse)
+async def get_payment_by_order(
+    order_id: int,
+    user_id: int = Depends(get_current_user_id),
+    db: AsyncSession = Depends(get_db),
+):
+    payment = await db.scalar(select(PaymentModel).where(PaymentModel.order_id == order_id))
+    if payment is None or payment.user_id != user_id:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Платёж не найден")
+    info = PaymentByOrderResponse.model_validate(payment)
+    info.status = get_actual_status(payment)
+    return info

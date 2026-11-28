@@ -16,6 +16,10 @@ class PaymentInfoResponse(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
 
+class PaymentByOrderResponse(PaymentInfoResponse):
+    pay_token: str
+
+
 class PaymentConfirmResponse(BaseModel):
     order_id: int
     status: PaymentStatusEnum

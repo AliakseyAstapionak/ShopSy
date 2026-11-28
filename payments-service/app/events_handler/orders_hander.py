@@ -27,7 +27,8 @@ class OrderCreatedEvent(BaseEvent):
     total: Decimal
 
 def build_pay_url(token: str) -> str:
-    return f"{appsettings.PUBLIC_URL}/pay/{token}"
+    # страница оплаты — статика фронтенда в api-gateway
+    return f"{appsettings.PUBLIC_URL}/pay.html?token={token}"
 
 # TODO не забыть что total пока что str чтобы json работал
 async def handle_orders_event(message: AbstractIncomingMessage, publisher: EventPublisher) -> None:

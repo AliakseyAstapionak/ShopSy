@@ -31,7 +31,7 @@ rabbitmqsettings = RabbitMQSettings()
 
 
 class AppSettings(BaseSettings):
-    PUBLIC_URL: str = 'http://localhost:8004/gateway/payments'
+    PUBLIC_URL: str = 'http://localhost:8004'
 
     model_config = SettingsConfigDict(env_file=ENV_FILE, extra='ignore')
 

@@ -8,7 +8,7 @@ from app.rabbitmq import connect_rabbitmq, declare_exchange, declare_queue
 from app.events_handler import handle_orders_event
 from app.publish_events import EventPublisher
 from app.expire_payments import expire_payments_loop
-from app.routers.payments import router as payments_router
+from app.routers.payments import router as payments_router, order_router
 
 from app.database import engine
 
@@ -49,3 +49,4 @@ async def lifespan(app: FastAPI):
 app = FastAPI(lifespan=lifespan)
 
 app.include_router(payments_router)
+app.include_router(order_router)

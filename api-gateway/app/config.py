@@ -48,6 +48,10 @@ AVAILABILITY: Dict[tuple, set[UserRole]] = {
 
     ("GET", "users/me"): {'customer', 'provider', 'admin'},
     ("GET", "users/me/settings"): {'customer', 'provider', 'admin'},
+    ("PATCH", "users/me"): {'customer', 'provider', 'admin'},                 # имя, почта (почта — по паролю)
+    ("PATCH", "users/me/settings"): {'customer', 'provider', 'admin'},
+    ("PATCH", "users/me/provider"): {'provider', 'admin'},                    # данные магазина
+    ("POST", "users/me/password"): {'customer', 'provider', 'admin'},
 
     # catalog
     ("POST", "catalog"): {'provider', 'admin'},
@@ -58,6 +62,7 @@ AVAILABILITY: Dict[tuple, set[UserRole]] = {
     # notifications
     ("GET", 'notifications'): {'admin'},
     ("GET", 'notifications/my'): {'customer', 'provider', 'admin'},
+    ("POST", 'notifications/my/read_all'): {'customer', 'provider', 'admin'},   # прочитать все мои
 
     # orders
     ("GET", "orders/basket"): {'customer', 'provider', 'admin'},      # показать корзину
@@ -86,6 +91,12 @@ PATTERN_AVAILABILITY: Dict[tuple, set[UserRole]] = {
 
     ("DELETE", r"^/?orders/basket/\d+$"): {"customer", 'provider', 'admin'},
     ("GET", r"^/?orders/order/\d+$"): {"customer", 'provider', 'admin'},
+
+    # notifications: отметить одно уведомление прочитанным (сервис проверяет, что оно своё)
+    ("PATCH", r"^/?notifications/\d+/read$"): {"customer", 'provider', 'admin'},
+
+    # payments: платёж по номеру заказа (для кнопки «Оплатить» на странице заказа), чужие платежи сервис не отдаёт
+    ("GET", r"^/?payments/order/\d+$"): {"customer", 'provider', 'admin'},
 
     # payments: ссылка на оплату открывается по токену, который знает только владелец заказа
     ("GET", r"^/?payments/pay/[^/]+$"): {"public"},
