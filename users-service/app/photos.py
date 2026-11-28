@@ -3,13 +3,15 @@ from PIL import Image, UnidentifiedImageError
 from pathlib import Path
 import uuid
 import io
+import os
 
 
 MAX_UPLOAD_BYTES = 5 * 1024 * 1024
 Image.MAX_IMAGE_PIXELS = 25_000_000
 
 MEDIA_DIR = Path("media")
-MEDIA_BASE_URL='http://127.0.0.1:8004/gateway/users/media'
+# относительный путь работает с любого адреса (localhost, ngrok, cloudflare); при желании переопределяется через env
+MEDIA_BASE_URL=os.getenv('MEDIA_BASE_URL','/gateway/users/media')
 
 # формат -> (расширение, заголовок)
 ALLOWED = {

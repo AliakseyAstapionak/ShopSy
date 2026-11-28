@@ -37,16 +37,21 @@ AVAILABILITY: Dict[tuple, set[UserRole]] = {
     # users
     ("POST", "users/login"): {'public'},
 
-    ("POST", "users/login/2fa"): {'public'},                                 # вход, шаг 2: код 2FA из письма
-    ("POST", "users/login/2fa/resend"): {'public'},                          # повторно отправить код 2FA
-
-    ("POST", "users/registration"): {'public'},                              # регистрация, шаг 1: заявка, код уходит на почту
-    ("POST", "users/registration/verify_email"): {'public'},                 # регистрация, шаг 2: код из письма
-    ("POST", "users/registration/verify_email/resend_code"): {'public'},     # повторно отправить код регистрации
+    ("POST", "users/registration"): {'public'},
+    ("POST", "users/registration/verify_email"): {'public'},               # шаг 2: код из письма
+    ("POST", "users/registration/verify_email/resend_code"): {'public'},
     ("POST", "users/registration/as_provider"): {'customer'},
 
-    ("POST", "users/forgot_password"): {'public'},                           # ссылка для сброса пароля на почту
-    ("POST", "users/reset_password"): {'public'},                            # новый пароль по токену из ссылки
+    ("POST", "users/login/2fa"): {'public'},                               # вход с 2FA: код из письма
+    ("POST", "users/login/2fa/resend"): {'public'},
+    ("POST", "users/forgot_password"): {'public'},
+    ("POST", "users/reset_password"): {'public'},
+
+    ("POST", "users/me/email"): {'customer', 'provider', 'admin'},         # смена почты: шаг 1
+    ("POST", "users/me/email/confirm"): {'customer', 'provider', 'admin'}, # шаг 2: код
+    ("POST", "users/me/email/resend_code"): {'customer', 'provider', 'admin'},
+    ("POST", "users/me/2fa/enable"): {'customer', 'provider', 'admin'},
+    ("POST", "users/me/2fa/disable"): {'customer', 'provider', 'admin'},
 
     ("POST", "users/logout"): {'customer', 'provider', 'admin'},
 
@@ -56,15 +61,10 @@ AVAILABILITY: Dict[tuple, set[UserRole]] = {
 
     ("GET", "users/me"): {'customer', 'provider', 'admin'},
     ("GET", "users/me/settings"): {'customer', 'provider', 'admin'},
-    ("PATCH", "users/me"): {'customer', 'provider', 'admin'},                 # только имя (почта меняется через users/me/email)
+    ("PATCH", "users/me"): {'customer', 'provider', 'admin'},                 # имя, почта (почта — по паролю)
     ("PATCH", "users/me/settings"): {'customer', 'provider', 'admin'},
     ("PATCH", "users/me/provider"): {'provider', 'admin'},                    # данные магазина
     ("POST", "users/me/password"): {'customer', 'provider', 'admin'},
-    ("POST", "users/me/email"): {'customer', 'provider', 'admin'},          # смена почты, шаг 1 (пароль) — код уходит на новую почту
-    ("POST", "users/me/email/confirm"): {'customer', 'provider', 'admin'},  # смена почты, шаг 2: код из письма
-    ("POST", "users/me/email/resend_code"): {'customer', 'provider', 'admin'},
-    ("POST", "users/me/2fa/enable"): {'customer', 'provider', 'admin'},     # двухфакторная защита (нужен пароль)
-    ("POST", "users/me/2fa/disable"): {'customer', 'provider', 'admin'},
 
     # catalog
     ("POST", "catalog"): {'provider', 'admin'},

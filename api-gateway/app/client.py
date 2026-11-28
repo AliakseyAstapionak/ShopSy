@@ -2,9 +2,6 @@ import httpx
 from fastapi import Request, HTTPException, status, Response
 
 HOP_BY_HOP = {"host", "content-length", "transfer-encoding", "connection"}
-# заголовки, которые выставляет только сам гейтвей: клиентские значения отбрасываем,
-# иначе можно подделать свой IP (users-service считает лимиты попыток по IP) или id пользователя
-TRUSTED_ONLY = {"x-user-id", "x-forwarded-for", "x-real-ip", "forwarded"}
 
 class AsyncClient:
     def __init__(self):
@@ -14,7 +11,8 @@ class AsyncClient:
         await self._client.aclose()
 
     async def forward(self, request: Request, base_url: str, path: str, user_id: int | None) -> Response:
-        headers = {k: v for k, v in request.headers.items() if k.lower() not in HOP_BY_HOP | TRUSTED_ONLY}
+        headers = {k: v for k, v in request.headers.items() if k.lower() not in HOP_BY_HOP}
+        headers.pop("x-user-id", None)
         if user_id is not None:
             headers["X-User-Id"] = str(user_id)
         headers["X-Forwarded-For"] = request.client.host if request.client else "unknown"

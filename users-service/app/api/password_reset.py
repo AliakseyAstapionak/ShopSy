@@ -43,7 +43,7 @@ async def forgot_password(data: ForgotPasswordSchema, background_tasks: Backgrou
         pipe.hset(key, mapping={'uid': user.id, 'fp': _fingerprint(user.hashed_pwd)})
         pipe.expire(key, PASSWORD_RESET_TTL)
         await pipe.execute()
-    link = f'{mailsettings.FRONTEND_URL.rstrip("/")}/reset_password?token={quote(token)}'
+    link = f'{mailsettings.FRONTEND_URL.rstrip("/")}/#/reset_password?token={quote(token)}'
     background_tasks.add_task(EmailService.send_reset_password_link, user.email, link, PASSWORD_RESET_TTL)
     return answer
 

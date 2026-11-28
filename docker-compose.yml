@@ -3,8 +3,8 @@ services:
     image: rabbitmq:3-management
     container_name: rabbitmq_shopsy
     ports:
-      - "5672:5672"
-      - "15672:15672"
+      - "127.0.0.1:5672:5672"
+      - "127.0.0.1:15672:15672"
     healthcheck:
       test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
       interval: 5s
@@ -27,12 +27,12 @@ services:
     restart: on-failure
     env_file:
       - ./users-service/.env
-    ports:
-      - "8001:8000"
     environment:
       - DB_HOST=users-db
       - DB_PORT=5432
       - REDIS_HOST=redis
+      - FRONTEND_URL=${PUBLIC_URL:-http://localhost:8004}
+      - COOKIE_SECURE=${COOKIE_SECURE:-false}
     volumes:
       - media_data:/app/media
     depends_on:
@@ -67,8 +67,6 @@ services:
     restart: on-failure
     env_file:
       - ./notifications-service/.env
-    ports:
-      - "8002:8000"
     environment:
       - DB_HOST=notifications-db
       - DB_PORT=5432
@@ -102,8 +100,6 @@ services:
     restart: on-failure
     env_file:
       - ./catalog-service/.env
-    ports:
-      - "8003:8000"
     environment:
       - DB_HOST=catalog-db
       - DB_PORT=5432
@@ -139,8 +135,6 @@ services:
     restart: on-failure
     env_file:
       - ./orders-service/.env
-    ports:
-      - "8005:8000"
     environment:
       - DB_HOST=orders-db
       - DB_PORT=5432
@@ -175,11 +169,10 @@ services:
     restart: on-failure
     env_file:
       - ./payments-service/.env
-    ports:
-      - "8006:8000"
     environment:
       - DB_HOST=payments-db
       - DB_PORT=5432
+      - PUBLIC_URL=${PUBLIC_URL:-http://localhost:8004}
     depends_on:
       payments-db:                        
         condition: service_healthy
@@ -212,7 +205,7 @@ services:
     env_file:
       - ./api-gateway/.env
     ports:
-      - "8004:8000"
+      - "127.0.0.1:8004:8000"
 
 volumes:
   users_pgdata:
