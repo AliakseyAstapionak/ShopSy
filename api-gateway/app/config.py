@@ -105,6 +105,12 @@ PATTERN_AVAILABILITY: Dict[tuple, set[UserRole]] = {
     ("PUT", r"^/?catalog/\d+/toggle_favourite$"): {"customer", 'provider', 'admin'},
     ("PUT", r"^/?catalog/\d+/toggle_archive$"): {"customer", 'provider', 'admin'},
 
+    # отзывы и рейтинг: читать может любой, писать — вошедший (покупку проверяет catalog-service через orders)
+    ("GET", r"^/?catalog/\d+/reviews$"): {"public"},
+    ("POST", r"^/?catalog/\d+/reviews$"): {"customer", 'provider', 'admin'},
+    ("PUT", r"^/?catalog/\d+/reviews$"): {"customer", 'provider', 'admin'},
+    ("DELETE", r"^/?catalog/\d+/reviews$"): {"customer", 'provider', 'admin'},
+
     ("DELETE", r"^/?orders/basket/\d+$"): {"customer", 'provider', 'admin'},
     ("GET", r"^/?orders/order/\d+$"): {"customer", 'provider', 'admin'},
 

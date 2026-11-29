@@ -34,3 +34,11 @@ class RabbitMQSettings(BaseSettings):
 
 rabbitmqsettings = RabbitMQSettings()
 
+
+class URLSettings(BaseSettings):
+    ORDERS_URL: str
+    USERS_URL: str
+
+    model_config = SettingsConfigDict(env_file=ENV_FILE, extra='ignore')
+
+urlsettings = URLSettings()

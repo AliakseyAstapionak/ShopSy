@@ -9,10 +9,12 @@ from sqlalchemy.dialects.postgresql import insert
 from typing import Literal
 
 SORT_MAP = {
-    FiltersSortEnum.BY_DATE: desc(ProductModel.created_at),
-    FiltersSortEnum.BY_NAME: asc(ProductModel.name),
-    FiltersSortEnum.BY_PRICE_DESC: desc(ProductModel.price), 
-    FiltersSortEnum.BY_PRICE_ASC: asc(ProductModel.price), 
+    FiltersSortEnum.BY_DATE: (desc(ProductModel.created_at),),
+    FiltersSortEnum.BY_NAME: (asc(ProductModel.name),),
+    FiltersSortEnum.BY_PRICE_DESC: (desc(ProductModel.price),),
+    FiltersSortEnum.BY_PRICE_ASC: (asc(ProductModel.price),),
+    # сначала с лучшей оценкой, при равной — где больше отзывов; товары без отзывов в конце
+    FiltersSortEnum.BY_RATING: (desc(ProductModel.rating_avg), desc(ProductModel.reviews_count)),
 }
 
 MyCatalogType = Literal['archive', 'favourite']
@@ -36,7 +38,7 @@ def _apply_filters(q: Select, filters: FiltersSchema) -> Select:
 async def _fetch_page(q: Select, filters: FiltersSchema, db: AsyncSession) -> tuple[list[ProductModel], int]:
     total = await db.scalar(select(func.count()).select_from(q.subquery()))
     q = (
-        q.order_by(SORT_MAP.get(filters.sort_by, desc(ProductModel.created_at)), asc(ProductModel.id))
+        q.order_by(*SORT_MAP.get(filters.sort_by, (desc(ProductModel.created_at),)), asc(ProductModel.id))
         .limit(filters.limit)
         .offset(filters.offset)
     )

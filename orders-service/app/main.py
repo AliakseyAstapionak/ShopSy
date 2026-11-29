@@ -10,6 +10,7 @@ from app.database import engine
 from app.api.basket import router as basket_router
 from app.api.orders import router as orders_router
 from app.api.seller import router as seller_router
+from app.api.internal import router as internal_router
 
 PAYMENTS_QUEUE_NAME = 'orders.payments_queue'
 
@@ -43,3 +44,4 @@ app = FastAPI(lifespan=lifespan)
 app.include_router(basket_router)
 app.include_router(orders_router)
 app.include_router(seller_router)
+app.include_router(internal_router)

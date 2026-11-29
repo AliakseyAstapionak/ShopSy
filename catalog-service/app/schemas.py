@@ -1,3 +1,4 @@
+from datetime import datetime
 from pydantic import BaseModel, Field, model_validator, field_validator, ConfigDict, computed_field
 from enum import StrEnum
 from app.photos import build_url
@@ -35,6 +36,8 @@ class ProductSchema(BaseModel):
     price: float
     archived: bool
     stock: int
+    rating_avg: float = 0
+    reviews_count: int = 0
     is_favorite: bool = False
     photos: list[PhotoSchema] = []
 
@@ -100,6 +103,7 @@ class FiltersSortEnum(StrEnum):
     BY_NAME = "by_name"
     BY_PRICE_ASC = "by_price_asc"
     BY_PRICE_DESC = "by_price_desc"
+    BY_RATING = "by_rating"
 
 
 class FiltersSchema(BaseModel):
@@ -127,3 +131,51 @@ class FiltersSchema(BaseModel):
         ):
             raise ValueError("max_price не может быть меньше min_price")
         return self
+
+
+# ---------- отзывы и рейтинг ----------
+MAX_REVIEW_TEXT = 2000
+
+
+class ReviewInSchema(BaseModel):
+    rating: int = Field(ge=1, le=5)
+    text: str | None = Field(default=None, max_length=MAX_REVIEW_TEXT)
+
+    @field_validator("text")
+    @classmethod
+    def clean_text(cls, v: str | None) -> str | None:
+        v = (v or "").strip()
+        return v or None
+
+
+class ReviewSchema(BaseModel):
+    id: int
+    product_id: int
+    user_id: int
+    author_name: str
+    rating: int
+    text: str | None = None
+    created_at: datetime
+    updated_at: datetime
+    is_mine: bool = False
+
+
+class RatingSummarySchema(BaseModel):
+    rating_avg: float
+    reviews_count: int
+    distribution: dict[str, int]       # "1".."5" -> сколько оценок
+
+
+class ReviewsResponseSchema(BaseModel):
+    summary: RatingSummarySchema
+    reviews: list[ReviewSchema]
+    total: int
+    # только для первой страницы (offset=0) и только если пользователь вошёл
+    my_review: ReviewSchema | None = None
+    can_review: bool = False
+    review_block_reason: str | None = None
+
+
+class ReviewResponseSchema(BaseModel):
+    review: ReviewSchema | None = None
+    summary: RatingSummarySchema

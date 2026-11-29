@@ -29,6 +29,7 @@ app.include_router(registration_router)
 app.include_router(login_router)
 app.include_router(password_reset_router)
 app.include_router(me_router)
+app.include_router(internal_router)
 app.include_router(others_router)
 
 mimetypes.add_type("image/webp", ".webp")   

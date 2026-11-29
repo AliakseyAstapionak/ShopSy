@@ -14,7 +14,7 @@ const byn=n=>new Intl.NumberFormat('ru-RU',{maximumFractionDigits:2}).format(n)+
 const dt=d=>new Date(d).toLocaleString('ru-RU',{day:'numeric',month:'long',hour:'2-digit',minute:'2-digit'});
 const since=d=>new Date(d).toLocaleDateString('ru-RU',{month:'long',year:'numeric'});
 const ROLE={customer:'Покупатель',provider:'Продавец',admin:'Администратор'};
-const SORTS={by_date:'Сначала новые',by_name:'По названию',by_price_asc:'Сначала дешевле',by_price_desc:'Сначала дороже'};
+const SORTS={by_date:'Сначала новые',by_name:'По названию',by_price_asc:'Сначала дешевле',by_price_desc:'Сначала дороже',by_rating:'По рейтингу'};
 const LV={info:'ℹ️',created:'✨',deleted:'🗑️',success:'✅',warning:'⚠️',error:'⛔'};
 const OPAGE=10,MAXSTOCK=1000000;
 // «мало товара»: меньше 10 / 25 / 50 штук. 0 — «нет в наличии» (отдельно), 50 и больше — ничего не показываем
@@ -89,6 +89,68 @@ async function seller(id){
 }
 const sellerLink=(s,uid,own)=>`<a class="seller" href="#/seller/${uid}">${ava(s&&s.av,s?s.name:'П',44)}<span><small>Продавец${own?' · это вы':''}</small><b>${esc(s?s.name:'Продавец №'+uid)}</b></span><em>Все товары →</em></a>`;
 
+/* ---------- рейтинг и отзывы ---------- */
+// отзыв можно оставить только после оплаченного заказа с этим товаром (проверяет сервер); один отзыв на товар, его можно изменить и удалить
+const RPAGE=10,MAXREV=2000,REV=['отзыв','отзыва','отзывов'];
+const rnum=r=>(Math.round((+r||0)*10)/10).toFixed(1).replace('.',',');
+const stars=r=>`<span class="stars" style="--r:${+r||0}" role="img" aria-label="Оценка ${rnum(r)} из 5"></span>`;
+const ratingLine=p=>p.reviews_count>0?`<span class="rt">${stars(p.rating_avg)}<b>${rnum(p.rating_avg)}</b><small>(${p.reviews_count})</small></span>`:'';
+const headRating=s=>s.reviews_count>0?`<button type="button" class="rtl" data-goto="rv">${ratingLine(s)}<small>${pl(s.reviews_count,REV)}</small></button>`:'<small class="mu">Пока нет отзывов</small>';
+const rdate=d=>new Date(d).toLocaleDateString('ru-RU',{day:'numeric',month:'long',year:'numeric'});
+const distHTML=s=>{const m=Math.max(1,...Object.values(s.distribution));
+  return [5,4,3,2,1].map(i=>{const n=s.distribution[i]||0;return `<div class="dr"><span>${i} ★</span><i><u style="width:${n/m*100}%"></u></i><span>${n}</span></div>`}).join('')};
+const revItem=r=>`<article class="rev"><span>${ava(null,r.author_name,38)}</span><div><div class="rh"><b>${esc(r.author_name)}</b><small>${rdate(r.created_at)}${new Date(r.updated_at)-new Date(r.created_at)>1000?' · изменён':''}</small></div>${stars(r.rating)}${r.text?`<p>${esc(r.text)}</p>`:''}</div></article>`;
+
+async function reviews(p,own){
+  const box=$('#rv');if(!box)return;
+  let items=[],fetched=0,total=0,meta=null,editing=false,rate=0;
+  const url=off=>`catalog/${p.id}/reviews?limit=${RPAGE}&offset=${off}`;
+  const sync=s=>{p.rating_avg=s.rating_avg;p.reviews_count=s.reviews_count;const h=$('#prt');if(h){h.innerHTML=headRating(s);bindGoto()}};
+  const bindGoto=()=>document.querySelectorAll('[data-goto]').forEach(b=>b.onclick=()=>{const e=$('#'+b.dataset.goto);if(e)e.scrollIntoView({behavior:'smooth',block:'start'})});
+  const load=async()=>{const d=await api(url(0));items=d.reviews;fetched=d.reviews.length;total=d.total;meta=d;sync(d.summary);paint()};
+
+  function meHTML(){
+    const mine=meta.my_review;
+    if(!S.me)return `<p class="mu"><a href="#/login">Войдите</a>, чтобы оставить отзыв. Оценить можно товар, который вы купили.</p>`;
+    if(mine&&!editing)return `<div class="mine"><div class="rh"><b>Ваш отзыв</b><small>${rdate(mine.created_at)}</small></div>${stars(mine.rating)}${mine.text?`<p>${esc(mine.text)}</p>`:''}<div class="acts"><button type="button" class="btn ghost sm" id="re">Изменить</button><button type="button" class="btn ghost sm" id="rd">Удалить</button></div></div>`;
+    if(mine||meta.can_review)return `<form id="rf"><b>${mine?'Изменить отзыв':'Оставить отзыв'}</b><div class="pick" role="radiogroup" aria-label="Оценка">${[1,2,3,4,5].map(i=>`<button type="button" role="radio" aria-checked="false" data-r="${i}" aria-label="${i} из 5">★</button>`).join('')}</div>
+      <textarea name="text" rows="4" maxlength="${MAXREV}" placeholder="Расскажите о товаре (необязательно)" aria-label="Текст отзыва">${esc(mine?mine.text||'':'')}</textarea><div class="err"></div>
+      <div class="acts"><button class="btn" type="submit">${mine?'Сохранить':'Отправить отзыв'}</button>${mine?'<button type="button" class="btn ghost" id="rc">Отмена</button>':''}</div></form>`;
+    return meta.review_block_reason?`<p class="mu">${esc(meta.review_block_reason)}</p>`:'';
+  }
+  function paint(){
+    const s=meta.summary,rest=items.filter(r=>!r.is_mine),left=total-fetched;
+    box.innerHTML=`<h2>Отзывы${s.reviews_count?` · ${s.reviews_count}`:''}</h2>
+    <div class="rv-top">${s.reviews_count?`<div class="rv-sum"><div class="big">${rnum(s.rating_avg)}</div>${stars(s.rating_avg)}<small>${pl(s.reviews_count,REV)}</small></div><div class="rv-dist">${distHTML(s)}</div>`:'<p class="mu">Пока никто не оценил этот товар</p>'}</div>
+    <div class="rv-me">${meHTML()}</div>
+    <div class="rv-list">${rest.map(revItem).join('')}</div>${left>0?`<div class="more"><button class="btn ghost" id="rmore">Показать ещё · ${left}</button></div>`:''}`;
+    bind();
+  }
+  function bind(){
+    const mine=meta.my_review,e=$('#re'),d=$('#rd'),c=$('#rc'),pk=[...document.querySelectorAll('#rf [data-r]')];
+    if(e)e.onclick=()=>{editing=true;paint()};
+    if(c)c.onclick=()=>{editing=false;paint()};
+    if(d)d.onclick=async()=>{if(!confirm('Удалить ваш отзыв?'))return;d.disabled=true;
+      try{await api(`catalog/${p.id}/reviews`,{method:'DELETE'});toast('Отзыв удалён');editing=false;await load()}catch(x){toast(x.message,1);d.disabled=false}};
+    if(pk.length){
+      rate=mine?mine.rating:0;
+      const mark=()=>pk.forEach(b=>{const on=+b.dataset.r<=rate;b.classList.toggle('on',on);b.setAttribute('aria-checked',+b.dataset.r===rate)});
+      pk.forEach(b=>b.onclick=()=>{rate=+b.dataset.r;mark()});mark();
+      form('rf',async v=>{
+        if(!rate)throw new Error('Поставьте оценку от 1 до 5');
+        await api(`catalog/${p.id}/reviews`,{method:mine?'PUT':'POST',body:{rating:rate,text:(v.text||'').trim()||null}});
+        toast(mine?'Отзыв обновлён':'Спасибо за отзыв!');editing=false;await load()});
+    }
+    const m=$('#rmore');
+    if(m)m.onclick=async()=>{const left=total-fetched;m.disabled=true;m.textContent='Загрузка…';
+      try{const d=await api(url(fetched));const ids=new Set(items.map(r=>r.id));
+        items=items.concat(d.reviews.filter(r=>!ids.has(r.id)));fetched+=d.reviews.length;total=d.total;paint()}
+      catch(x){toast(x.message,1);m.disabled=false;m.textContent='Показать ещё · '+left}};
+  }
+  await load();
+  bindGoto();
+}
+
 /* ---------- карточки и списки ---------- */
 // фото товара по порядку (position); если фото нет или оно не загрузилось — остаётся градиент с буквой категории
 const phs=p=>(p.photos||[]).filter(x=>x&&x.url).sort((a,b)=>a.position-b.position);
@@ -107,7 +169,7 @@ function card(p,extra=''){
   return `<article class="card"><a href="#/product/${p.id}" aria-label="${esc(p.name)}">${art(p)}</a>
   ${own||p.archived||p.stock<=0||lowTier(p.stock)?`<div class="tags">${own?`<i class="tag own">Ваш товар · ${p.stock} шт.</i>`:''}${p.archived?'<i class="tag arch">В архиве</i>':''}${p.stock<=0?'<i class="tag arch">Нет в наличии</i>':own?'':lowTag(p)}</div>`:''}
   ${own?'':`<button class="heart${p.is_favorite?' on':''}" data-fav="${p.id}" aria-label="В избранное">${p.is_favorite?'♥':'♡'}</button>`}
-  <a class="cb" href="#/product/${p.id}"><small>${esc(p.type)}</small><h3>${esc(p.name)}</h3><div class="pr">${byn(p.price)}</div></a>${cc?`<div class="cf">${cc}</div>`:''}${extra}</article>`;
+  <a class="cb" href="#/product/${p.id}"><small>${esc(p.type)}</small><h3>${esc(p.name)}</h3>${ratingLine(p)}<div class="pr">${byn(p.price)}</div></a>${cc?`<div class="cf">${cc}</div>`:''}${extra}</article>`;
 }
 const archBtn=p=>`<button class="btn ghost sm" data-arch="${p.id}">${p.archived?'Вернуть из архива':'Убрать в архив'}</button>`;
 const gridOf=(list,extra)=>`<div class="grid">${list.map(p=>card(p,extra?extra(p):'')).join('')}</div>`;
@@ -244,9 +306,9 @@ async function product(id){
   const {product:p}=await api('catalog/'+id),own=isOwn(p);S.prod.set(p.id,p);
   title(p.name);
   app.innerHTML=`<a class="back" href="#/">← В каталог</a><div class="pd">${gallery(p,own)}<div><span class="tag">${esc(p.type)}</span>${own?'<i class="tag own">Ваш товар</i>':''}${p.archived?'<i class="tag arch">В архиве</i>':''}
-  <h1>${esc(p.name)}</h1><div class="pr big">${byn(p.price)}</div>${stockLine(p)}<p class="desc">${esc(p.description)||'<span class="mu">Описание не указано</span>'}</p>
+  <h1>${esc(p.name)}</h1><div id="prt">${headRating(p)}</div><div class="pr big">${byn(p.price)}</div>${stockLine(p)}<p class="desc">${esc(p.description)||'<span class="mu">Описание не указано</span>'}</p>
   <div id="sl" data-uid="${p.user_id}">${sellerLink(S.sellers.get(p.user_id)||null,p.user_id,own)}</div>
-  <div class="acts">${own?archBtn(p):cartCtl(p,1)+buyBtn(p)+`<button class="btn ghost${p.is_favorite?' on':''}" id="pf" data-fav="${p.id}" data-t="1">${p.is_favorite?'♥ В избранном':'♡ В избранное'}</button>`}</div></div></div>`;
+  <div class="acts">${own?archBtn(p):cartCtl(p,1)+buyBtn(p)+`<button class="btn ghost${p.is_favorite?' on':''}" id="pf" data-fav="${p.id}" data-t="1">${p.is_favorite?'♥ В избранном':'♡ В избранное'}</button>`}</div></div></div><section class="panel rvs" id="rv" aria-live="polite"><div class="sk rvsk"></div></section>`;
   if(own)form('sf',async v=>{const n=Number(v.stock);
     if(!Number.isInteger(n)||n<0||n>MAXSTOCK)throw new Error(`Количество — целое число от 0 до ${MAXSTOCK}`);
     await api(`catalog/${p.id}/stock`,{method:'PATCH',body:{stock:n}});toast('Количество обновлено');route()});
@@ -259,6 +321,7 @@ async function product(id){
   if(pu)pu.onchange=async()=>{const f=pu.files[0];if(!f)return;const e=badFile(f);if(e){pu.value='';return toast(e,1)}
     const fd=new FormData();fd.append('file',f);
     try{await api(`catalog/${p.id}/photos`,{method:'POST',body:fd});toast('Фото добавлено');route()}catch(x){toast(x.message,1);pu.value=''}};
+  reviews(p,own).catch(x=>{const b=$('#rv');if(b)b.innerHTML=`<h2>Отзывы</h2><p class="mu">Не удалось загрузить отзывы: ${esc(x.message)}</p>`});
   // имя продавца подгружаем отдельно, чтобы не задерживать показ товара
   if(!S.sellers.has(p.user_id))seller(p.user_id).then(s=>{const el=$('#sl');if(s&&el&&el.dataset.uid==p.user_id)el.innerHTML=sellerLink(s,p.user_id,own)});
 }

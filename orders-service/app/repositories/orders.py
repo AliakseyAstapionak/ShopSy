@@ -114,3 +114,18 @@ class OrderRepo:
         if since is not None:
             stmt = stmt.where(OrderModel.created_at >= since)
         return (await db.execute(stmt)).scalar_one()
+
+    @staticmethod
+    async def has_purchased(db: AsyncSession, user_id: int, product_id: int) -> bool:
+        """Покупал ли пользователь товар: есть оплаченный (или выполненный) заказ с этим товаром."""
+        stmt = (
+            select(OrderItemModel.id)
+            .join(OrderModel, OrderModel.id == OrderItemModel.order_id)
+            .where(
+                OrderModel.user_id == user_id,
+                OrderItemModel.product_id == product_id,
+                OrderModel.status.in_(SOLD_STATUSES),
+            )
+            .limit(1)
+        )
+        return (await db.execute(stmt)).first() is not None

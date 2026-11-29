@@ -1,12 +1,16 @@
 from fastapi import FastAPI, Depends, HTTPException, status, Query, File, UploadFile
 from fastapi.staticfiles import StaticFiles
 from sqlalchemy.ext.asyncio import AsyncSession
-from app.dependencies import get_db, get_current_user_id, get_publisher, get_current_user_id_for_public_api
+from app.dependencies import (get_db, get_current_user_id, get_publisher, get_current_user_id_for_public_api,
+                              get_orders, get_users)
+from app.clients import OrdersClient, UsersClient
+from app.reviews import ReviewRepo, review_to_schema
 from app.repository import CatalogRepo
 from app.publish_events import EventPublisher
 from app.schemas import (CatalogResponseSchema, ProductResponseSchema, CreateProductSchema, 
                          FiltersSchema, FavoriteToggleSchema, ArchiveToggleSchema, InternalProductsSchema,
-                         StockUpdateSchema, StockChangeSchema, CategoriesSchema)
+                         StockUpdateSchema, StockChangeSchema, CategoriesSchema,
+                         ReviewInSchema, ReviewsResponseSchema, ReviewResponseSchema)
 from app.categories import CATEGORIES
 from app.rabbitmq import connect_rabbitmq, declare_exchange
 from app.database import engine
@@ -27,7 +31,11 @@ async def lifespan(app: FastAPI):
     channel = await connection.channel()
     exchange = await declare_exchange(channel)
     app.state.publisher = EventPublisher(exchange)
+    app.state.orders_client = OrdersClient()
+    app.state.users_client = UsersClient()
     yield
+    await app.state.orders_client.close()
+    await app.state.users_client.close()
     await connection.close()
     await engine.dispose()
 
@@ -135,6 +143,79 @@ async def toggle_favorite(
         db=db,
     )
     return FavoriteToggleSchema(product_id=product_id, is_favorite=is_favorite)
+
+
+# ---------- отзывы и рейтинг ----------
+@app.get('/{product_id}/reviews', response_model=ReviewsResponseSchema)
+async def get_reviews(product_id: int,
+                      limit: int = Query(10, ge=1, le=50),
+                      offset: int = Query(0, ge=0),
+                      user_id: int | None = Depends(get_current_user_id_for_public_api),
+                      orders: OrdersClient = Depends(get_orders),
+                      users: UsersClient = Depends(get_users),
+                      db: AsyncSession = Depends(get_db)):
+    owner_id = await ReviewRepo.get_owner_id(product_id, db)
+    items, total = await ReviewRepo.get_page(product_id=product_id, limit=limit, offset=offset, db=db)
+    summary = await ReviewRepo.summary(product_id, db)
+
+    # «мой отзыв» и «можно ли оставить отзыв» нужны один раз — на первой странице
+    mine = None
+    can_review, reason = False, None
+    if user_id is not None and offset == 0:
+        mine = await ReviewRepo.get_by_user(product_id, user_id, db)
+        if owner_id == user_id:
+            reason = "Это ваш товар — оценки ставят покупатели"
+        elif mine is None:
+            try:
+                can_review = await orders.has_purchased(user_id, product_id)
+                if not can_review:
+                    reason = "Оставить отзыв можно после покупки: нужен оплаченный заказ с этим товаром"
+            except HTTPException as e:
+                reason = e.detail
+
+    names = await users.get_usernames([r.user_id for r in items])
+    return {
+        'summary': summary,
+        'reviews': [review_to_schema(r, names, user_id) for r in items],
+        'total': total,
+        'my_review': review_to_schema(mine, names, user_id) if mine else None,
+        'can_review': can_review,
+        'review_block_reason': reason,
+    }
+
+
+@app.post('/{product_id}/reviews', status_code=status.HTTP_201_CREATED, response_model=ReviewResponseSchema)
+async def create_review(product_id: int, data: ReviewInSchema,
+                        user_id: int = Depends(get_current_user_id),
+                        orders: OrdersClient = Depends(get_orders),
+                        users: UsersClient = Depends(get_users),
+                        db: AsyncSession = Depends(get_db)):
+    owner_id = await ReviewRepo.get_owner_id(product_id, db)
+    if owner_id == user_id:
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "Нельзя оценивать свой товар")
+    if not await orders.has_purchased(user_id, product_id):
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "Оставить отзыв можно только после покупки: нужен оплаченный заказ с этим товаром")
+    review = await ReviewRepo.create(product_id=product_id, user_id=user_id, rating=data.rating, text=data.text, db=db)
+    names = await users.get_usernames([user_id])
+    return {'review': review_to_schema(review, names, user_id), 'summary': await ReviewRepo.summary(product_id, db)}
+
+
+@app.put('/{product_id}/reviews', response_model=ReviewResponseSchema)
+async def update_review(product_id: int, data: ReviewInSchema,
+                        user_id: int = Depends(get_current_user_id),
+                        users: UsersClient = Depends(get_users),
+                        db: AsyncSession = Depends(get_db)):
+    review = await ReviewRepo.update(product_id=product_id, user_id=user_id, rating=data.rating, text=data.text, db=db)
+    names = await users.get_usernames([user_id])
+    return {'review': review_to_schema(review, names, user_id), 'summary': await ReviewRepo.summary(product_id, db)}
+
+
+@app.delete('/{product_id}/reviews', response_model=ReviewResponseSchema)
+async def delete_review(product_id: int,
+                        user_id: int = Depends(get_current_user_id),
+                        db: AsyncSession = Depends(get_db)):
+    await ReviewRepo.delete(product_id=product_id, user_id=user_id, db=db)
+    return {'review': None, 'summary': await ReviewRepo.summary(product_id, db)}
 
 
 @app.get('/internal/products', response_model=InternalProductsSchema)
