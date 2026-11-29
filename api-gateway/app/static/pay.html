@@ -22,7 +22,7 @@
   function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
     return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
   function money(a, cur) {
-    try { return new Intl.NumberFormat('ru-RU', { style: 'currency', currency: cur }).format(a); }
+    try { return cur === 'BYN' ? new Intl.NumberFormat('ru-RU', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(a) + '\u00a0Br' : new Intl.NumberFormat('ru-RU', { style: 'currency', currency: cur }).format(a); }
     catch (e) { return Number(a).toFixed(2) + ' ' + cur; }
   }
   function when(d) { return new Date(d).toLocaleString('ru-RU', { day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' }); }

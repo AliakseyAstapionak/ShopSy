@@ -29,7 +29,7 @@ class PaymentModel(Base):
     user_id: Mapped[int] = mapped_column(index=True)
 
     amount: Mapped[Decimal] = mapped_column(Numeric(12, 2))
-    currency: Mapped[str] = mapped_column(String(3), default="RUB")
+    currency: Mapped[str] = mapped_column(String(3), default="BYN")
 
     status: Mapped[PaymentStatusEnum] = mapped_column(
         String,

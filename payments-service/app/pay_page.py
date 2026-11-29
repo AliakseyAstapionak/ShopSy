@@ -85,7 +85,7 @@ def render_pay_page(
         content = '<p class="err">Время на оплату истекло</p>'
     else:
         content = Template(PENDING_CONTENT).substitute(
-            amount=f"{amount:.2f}", currency=escape(currency)
+            amount=f"{amount:.2f}", currency=escape("Br" if currency == "BYN" else currency)
         )
         script = PAY_SCRIPT
 

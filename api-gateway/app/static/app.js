@@ -6,11 +6,11 @@
 
 const $=s=>document.querySelector(s),app=$('#app');
 const PAGE=20,MAXQ=1000,MAXP=5,MAXB=5*1024*1024,IMG_OK=['image/jpeg','image/png','image/webp'];
-const S={unread:0,nf:'unread',me:null,av:null,types:new Set(),F:{sort_by:'by_date'},tab:'active',sp:'week',nt:'my',sellers:new Map(),cart:new Map(),cartU:new Set(),busy:new Set(),cd:null,cs:0,prod:new Map(),sel:new Set(),ci:[]};
+const S={unread:0,nf:'unread',me:null,av:null,cats:[],F:{sort_by:'by_date'},tab:'active',sp:'week',nt:'my',sellers:new Map(),cart:new Map(),cartU:new Set(),busy:new Set(),cd:null,cs:0,prod:new Map(),sel:new Set(),ci:[]};
 // сброс данных пользователя (выход, истёкшая сессия)
 const clearMe=()=>{S.unread=0;S.me=null;S.av=null;S.cart=new Map();S.cartU=new Set();S.cd=null;S.cs++};
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-const rub=n=>new Intl.NumberFormat('ru-RU',{maximumFractionDigits:2}).format(n)+' ₽';
+const byn=n=>new Intl.NumberFormat('ru-RU',{maximumFractionDigits:2}).format(n)+' Br';
 const dt=d=>new Date(d).toLocaleString('ru-RU',{day:'numeric',month:'long',hour:'2-digit',minute:'2-digit'});
 const since=d=>new Date(d).toLocaleDateString('ru-RU',{month:'long',year:'numeric'});
 const ROLE={customer:'Покупатель',provider:'Продавец',admin:'Администратор'};
@@ -107,7 +107,7 @@ function card(p,extra=''){
   return `<article class="card"><a href="#/product/${p.id}" aria-label="${esc(p.name)}">${art(p)}</a>
   ${own||p.archived||p.stock<=0||lowTier(p.stock)?`<div class="tags">${own?`<i class="tag own">Ваш товар · ${p.stock} шт.</i>`:''}${p.archived?'<i class="tag arch">В архиве</i>':''}${p.stock<=0?'<i class="tag arch">Нет в наличии</i>':own?'':lowTag(p)}</div>`:''}
   ${own?'':`<button class="heart${p.is_favorite?' on':''}" data-fav="${p.id}" aria-label="В избранное">${p.is_favorite?'♥':'♡'}</button>`}
-  <a class="cb" href="#/product/${p.id}"><small>${esc(p.type)}</small><h3>${esc(p.name)}</h3><div class="pr">${rub(p.price)}</div></a>${cc?`<div class="cf">${cc}</div>`:''}${extra}</article>`;
+  <a class="cb" href="#/product/${p.id}"><small>${esc(p.type)}</small><h3>${esc(p.name)}</h3><div class="pr">${byn(p.price)}</div></a>${cc?`<div class="cf">${cc}</div>`:''}${extra}</article>`;
 }
 const archBtn=p=>`<button class="btn ghost sm" data-arch="${p.id}">${p.archived?'Вернуть из архива':'Убрать в архив'}</button>`;
 const gridOf=(list,extra)=>`<div class="grid">${list.map(p=>card(p,extra?extra(p):'')).join('')}</div>`;
@@ -165,7 +165,7 @@ document.addEventListener('click',async e=>{
   const by=e.target.closest('[data-buy]');
   if(by){const p=S.prod.get(+by.dataset.buy);if(!p)return;
     if(!S.me){toast('Войдите, чтобы сделать заказ',1);return go('/login')}
-    if(!confirm(`Заказать «${p.name}» — 1 шт. за ${rub(p.price)}?`))return;
+    if(!confirm(`Заказать «${p.name}» — 1 шт. за ${byn(p.price)}?`))return;
     by.disabled=true;
     try{const o=await api('orders/order',{method:'POST',body:{items:[{product_id:p.id,quantity:1}],from_basket:false}});toast('Заказ №'+o.id+' оформлен');go('/order/'+o.id)}
     catch(x){toast(x.message,1);by.disabled=false}}
@@ -185,16 +185,44 @@ function form(id,fn){
 }
 
 /* ---------- каталог ---------- */
+// словарь категорий приходит с сервера (catalog-service), один раз за сессию
+async function loadCats(){
+  if(S.cats.length)return;
+  try{S.cats=(await api('catalog/categories')).categories}catch{}
+}
+// выпадающий список категорий с поиском (подстрока без учёта регистра, как ILIKE '%текст%')
+const nrm=t=>String(t).toLowerCase().replace(/ё/g,'е').trim();
+function catPicker(host,{value='',all='',name='',placeholder='Выберите категорию',onChange}={}){
+  let cur=value;
+  host.classList.add('cp');
+  host.innerHTML=`${name?`<input type="hidden" name="${name}" value="${esc(cur)}">`:''}<button type="button" class="cp-b" aria-haspopup="listbox" aria-expanded="false"><span></span><i aria-hidden="true">▾</i></button>
+  <div class="cp-p" hidden><input type="search" class="cp-s" placeholder="🔍 Поиск категории" aria-label="Поиск категории" autocomplete="off"><ul class="cp-l" role="listbox"></ul></div>`;
+  const btn=host.querySelector('.cp-b'),pan=host.querySelector('.cp-p'),q=host.querySelector('.cp-s'),ul=host.querySelector('.cp-l'),hid=host.querySelector('input[type=hidden]');
+  const label=()=>{const l=btn.firstElementChild;l.textContent=cur||(all&&!name?all:placeholder);l.classList.toggle('mu',!cur)};
+  const draw=()=>{
+    const t=nrm(q.value),list=S.cats.filter(c=>!t||nrm(c).includes(t)),rows=(all&&!t?['']:[]).concat(list);
+    ul.innerHTML=rows.length?rows.map(c=>`<li role="option" tabindex="-1" data-v="${esc(c)}" aria-selected="${c===cur}" class="${c===cur?'on':''}">${esc(c||all)}</li>`).join(''):'<li class="cp-n">Ничего не найдено</li>'};
+  const open=o=>{pan.hidden=!o;btn.setAttribute('aria-expanded',o);if(o){q.value='';draw();q.focus()}};
+  const pick=v=>{cur=v;if(hid)hid.value=v;label();open(false);btn.focus();if(onChange)onChange(v)};
+  btn.onclick=()=>open(pan.hidden);
+  q.oninput=draw;
+  ul.onclick=e=>{const li=e.target.closest('li[data-v]');if(li)pick(li.dataset.v)};
+  q.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();const li=ul.querySelector('li[data-v]'+(q.value?'':'.on'))||ul.querySelector('li[data-v]');if(li)pick(li.dataset.v)}};
+  host.onkeydown=e=>{if(e.key==='Escape'&&!pan.hidden){open(false);btn.focus()}};
+  document.addEventListener('click',function h(e){if(!host.isConnected){document.removeEventListener('click',h);return}if(!host.contains(e.target)&&!pan.hidden)open(false)});
+  label();
+}
 async function home(){
   title('');
+  await loadCats();
   const F=S.F;
   app.innerHTML=`<div class="bar"><h1>Каталог</h1><span class="bar-r"><span id="cnt" class="mu"></span><button type="button" class="btn ghost sm" id="rst" hidden>✕ Сбросить фильтры</button></span></div>
   <div class="filters"><input id="fn" type="search" placeholder="🔍 Поиск по названию" aria-label="Поиск по названию" value="${esc(F.name||'')}"><input id="f1" type="number" min="0" placeholder="Цена от" aria-label="Цена от" value="${F.min_price??''}"><input id="f2" type="number" min="0" placeholder="Цена до" aria-label="Цена до" value="${F.max_price??''}"><select id="fs" aria-label="Сортировка">${Object.entries(SORTS).map(([k,v])=>`<option value="${k}"${k===F.sort_by?' selected':''}>${v}</option>`).join('')}</select></div>
-  <div id="chips" class="chips"></div><div id="grid"></div>`;
+  <div id="chips" class="cp"></div><div id="grid"></div>`;
   let t;const num=v=>v===''?undefined:Math.floor(v);
   const upd=()=>{F.name=$('#fn').value.trim()||undefined;F.min_price=num($('#f1').value);F.max_price=num($('#f2').value);F.sort_by=$('#fs').value;syncReset();clearTimeout(t);t=setTimeout(load,300)};
   ['#fn','#f1','#f2','#fs'].forEach(s=>$(s).oninput=upd);
-  $('#chips').onclick=e=>{const b=e.target.closest('button');if(b){F.type=b.dataset.t||undefined;syncReset();load()}};
+  catPicker($('#chips'),{all:'Все категории',value:F.type||'',onChange:v=>{F.type=v||undefined;syncReset();load()}});
   $('#rst').onclick=resetF;syncReset();
   await load();
 }
@@ -202,16 +230,11 @@ async function home(){
 const dirty=()=>{const F=S.F;return !!(F.name||F.type||F.min_price!=null||F.max_price!=null||F.sort_by!=='by_date')};
 function syncReset(){const b=$('#rst');if(b)b.hidden=!dirty()}
 function resetF(){S.F={sort_by:'by_date'};home()}
-function chips(){
-  const c=$('#chips');if(!c)return;
-  const ts=[...S.types].sort();
-  c.innerHTML=ts.length?['',...ts].map(x=>`<button class="chip${(S.F.type||'')===x?' on':''}" data-t="${esc(x)}">${x?esc(x):'Все'}</button>`).join(''):'';
-}
 async function load(){
   const F=S.F,g=$('#grid');if(!g)return;
   if(F.min_price!=null&&F.max_price!=null&&F.max_price<F.min_price){g.innerHTML=empty('Проверьте цену','Максимальная цена меньше минимальной');return}
   await listing(g,'catalog',F,{
-    onData:(items,total)=>{items.forEach(p=>S.types.add(p.type));chips();const c=$('#cnt');if(c)c.textContent='Найдено: '+total},
+    onData:(items,total)=>{const c=$('#cnt');if(c)c.textContent='Найдено: '+total},
     empty:empty('Ничего не найдено','Попробуйте изменить поиск или фильтры','<button class="btn" onclick="resetF()">Сбросить фильтры</button>')
   });
 }
@@ -221,7 +244,7 @@ async function product(id){
   const {product:p}=await api('catalog/'+id),own=isOwn(p);S.prod.set(p.id,p);
   title(p.name);
   app.innerHTML=`<a class="back" href="#/">← В каталог</a><div class="pd">${gallery(p,own)}<div><span class="tag">${esc(p.type)}</span>${own?'<i class="tag own">Ваш товар</i>':''}${p.archived?'<i class="tag arch">В архиве</i>':''}
-  <h1>${esc(p.name)}</h1><div class="pr big">${rub(p.price)}</div>${stockLine(p)}<p class="desc">${esc(p.description)||'<span class="mu">Описание не указано</span>'}</p>
+  <h1>${esc(p.name)}</h1><div class="pr big">${byn(p.price)}</div>${stockLine(p)}<p class="desc">${esc(p.description)||'<span class="mu">Описание не указано</span>'}</p>
   <div id="sl" data-uid="${p.user_id}">${sellerLink(S.sellers.get(p.user_id)||null,p.user_id,own)}</div>
   <div class="acts">${own?archBtn(p):cartCtl(p,1)+buyBtn(p)+`<button class="btn ghost${p.is_favorite?' on':''}" id="pf" data-fav="${p.id}" data-t="1">${p.is_favorite?'♥ В избранном':'♡ В избранное'}</button>`}</div></div></div>`;
   if(own)form('sf',async v=>{const n=Number(v.stock);
@@ -284,25 +307,28 @@ async function stats(){
   await loadProducts(d.products.map(p=>p.product_id));
   if(per!==S.sp)return;
   const row=p=>{const pr=S.prod.get(p.product_id);
-    return `<div class="ord"><div>${pr?`<a href="#/product/${pr.id}"><b>${esc(pr.name)}</b></a>`:`<b>Товар №${p.product_id}</b>`}<small>${pl(p.orders_count,['заказ','заказа','заказов'])} · ${rub(+p.revenue)}</small></div><span class="pr">${p.units_sold} шт.</span></div>`};
-  $('#st').innerHTML=`<div class="stats"><div class="panel"><small>Продано товаров</small><div class="pr big">${d.units_sold} шт.</div></div><div class="panel"><small>Выручка</small><div class="pr big">${rub(+d.revenue)}</div></div><div class="panel"><small>Заказов</small><div class="pr big">${d.orders_count}</div></div></div>
+    return `<div class="ord"><div>${pr?`<a href="#/product/${pr.id}"><b>${esc(pr.name)}</b></a>`:`<b>Товар №${p.product_id}</b>`}<small>${pl(p.orders_count,['заказ','заказа','заказов'])} · ${byn(+p.revenue)}</small></div><span class="pr">${p.units_sold} шт.</span></div>`};
+  $('#st').innerHTML=`<div class="stats"><div class="panel"><small>Продано товаров</small><div class="pr big">${d.units_sold} шт.</div></div><div class="panel"><small>Выручка</small><div class="pr big">${byn(+d.revenue)}</div></div><div class="panel"><small>Заказов</small><div class="pr big">${d.orders_count}</div></div></div>
   <h2>По товарам · ${PERIOD_HINT[per]}</h2>${d.products.map(row).join('')}`;
 }
 
-function newp(){
+async function newp(){
   if(need(1))return;title('Новый товар');
+  await loadCats();
   app.innerHTML=`<div class="auth wide"><a class="back" href="#/my-products">← Мои товары</a><h1>Новый товар</h1><form id="nf">${fld('name','Название','required maxlength=100')}
-  <label>Категория<input name="type" list="tl" required maxlength=50><datalist id="tl">${[...S.types].map(t=>`<option value="${esc(t)}">`).join('')}</datalist></label>
-  <label>Описание<textarea name="description" rows=5></textarea></label>${fld('price','Цена, ₽','type=number min=0 step=0.01 required')}${fld('stock','Количество, шт.',`type=number min=0 max=${MAXSTOCK} step=1 required`,'Сколько штук есть в наличии. Позже можно изменить на странице товара')}
+  <label>Категория<div id="tp"></div></label>
+  <label>Описание<textarea name="description" rows=5></textarea></label>${fld('price','Цена, Br','type=number min=0 step=0.01 required')}${fld('stock','Количество, шт.',`type=number min=0 max=${MAXSTOCK} step=1 required`,'Сколько штук есть в наличии. Позже можно изменить на странице товара')}
   <label>Фото<input name="photos" type="file" accept="image/jpeg,image/png,image/webp" multiple><small>До ${MAXP} фото · jpeg, png, webp · до 5 МБ каждое</small></label>
   <div class="err"></div><button class="btn" type="submit">Опубликовать</button></form></div>`;
+  catPicker($('#tp'),{name:'type'});
   form('nf',async v=>{
+    if(!v.type)throw new Error('Выберите категорию из списка');
     const files=[...$('#nf [name=photos]').files];delete v.photos;
     if(files.length>MAXP)throw new Error(`Можно загрузить не больше ${MAXP} фото`);
     for(const f of files){const e=badFile(f);if(e)throw new Error(`${f.name}: ${e}`)}
     v.price=parseFloat(v.price);v.stock=parseInt(v.stock,10);
     if(!Number.isInteger(v.stock)||v.stock<0||v.stock>MAXSTOCK)throw new Error(`Количество — целое число от 0 до ${MAXSTOCK}`);
-    const {product:p}=await api('catalog',{method:'POST',body:v});S.types.add(p.type);
+    const {product:p}=await api('catalog',{method:'POST',body:v});
     let fail=0;
     for(const f of files){const fd=new FormData();fd.append('file',f);   // по одному, чтобы сохранился порядок
       try{await api(`catalog/${p.id}/photos`,{method:'POST',body:fd})}catch{fail++}}
@@ -377,8 +403,8 @@ function cartLine(i){
   if(!p)return `<div class="ci sel off">${ck(0,1)}<div class="art" style="--h:0"><b>?</b></div><div class="cm"><b>Товар №${id}</b><small class="offn">Товар больше не продаётся</small></div><div class="cr"><button type="button" class="lnk" data-crm="${id}">Удалить</button></div></div>`;
   const off=!i.available;STK.set(p.id,p.stock);
   return `<div class="ci sel${off?' off':''}">${ck(!off&&S.sel.has(id),off)}<a class="th2" href="#/product/${p.id}" aria-label="${esc(p.name)}">${art(p)}</a>
-  <div class="cm"><a href="#/product/${p.id}"><b>${esc(p.name)}</b></a><small>${esc(p.type)}</small>${off?`<small class="offn">${p.archived?'Товар в архиве':'Нет в наличии'} — его нельзя заказать</small>`:`<small>${rub(p.price)} за шт.</small>`}${!off&&i.quantity>p.stock?`<small class="offn">В наличии только ${p.stock} шт. — уменьшите количество</small>`:''}</div>
-  <div class="cr">${off?'':`<div class="cc" data-cc="${p.id}">${ccHTML(p.id)}</div><div class="pr">${rub(p.price*i.quantity)}</div>`}<button type="button" class="lnk" data-crm="${id}">Удалить</button></div></div>`;
+  <div class="cm"><a href="#/product/${p.id}"><b>${esc(p.name)}</b></a><small>${esc(p.type)}</small>${off?`<small class="offn">${p.archived?'Товар в архиве':'Нет в наличии'} — его нельзя заказать</small>`:`<small>${byn(p.price)} за шт.</small>`}${!off&&i.quantity>p.stock?`<small class="offn">В наличии только ${p.stock} шт. — уменьшите количество</small>`:''}</div>
+  <div class="cr">${off?'':`<div class="cc" data-cc="${p.id}">${ccHTML(p.id)}</div><div class="pr">${byn(p.price*i.quantity)}</div>`}<button type="button" class="lnk" data-crm="${id}">Удалить</button></div></div>`;
 }
 // Рисует корзину из S.cd (ответ сервера) и S.cart (актуальные количества) — без лишних запросов при каждом клике на +/−
 function cartView(){
@@ -400,7 +426,7 @@ function paintSum(){
   const ok=S.ci.filter(i=>i.available),sel=picked(),off=S.ci.length-ok.length;
   const units=sel.reduce((n,i)=>n+i.quantity,0),total=Math.round(sel.reduce((n,i)=>n+i.product.price*i.quantity,0)*100)/100;
   const hint=!sel.length?'Выберите хотя бы один товар':sel.length<ok.length?'Остальные товары останутся в корзине':'';
-  el.innerHTML=`<h2>Ваш заказ</h2><div class="row"><span>Выбрано</span><span>${units} шт.</span></div><div class="row"><span>Итого</span><span class="pr">${rub(total)}</span></div>
+  el.innerHTML=`<h2>Ваш заказ</h2><div class="row"><span>Выбрано</span><span>${units} шт.</span></div><div class="row"><span>Итого</span><span class="pr">${byn(total)}</span></div>
   ${off?`<small>Недоступных товаров: ${off}. Их нельзя заказать.</small>`:''}
   <button type="button" class="btn" data-checkout${sel.length?'':' disabled'}>Оформить заказ</button>${hint?`<small class="mu">${hint}</small>`:''}`;
   const sa=$('#csa');if(sa){sa.checked=ok.length>0&&sel.length===ok.length;sa.indeterminate=sel.length>0&&sel.length<ok.length}
@@ -441,7 +467,7 @@ async function orders(){
   const box=$('#ol');let list=[],more=false;
   const draw=()=>{
     if(!list.length){box.innerHTML=empty('Заказов пока нет','Оформите первый заказ — он появится здесь','<a class="btn" href="#/">Перейти в каталог</a>');return}
-    box.innerHTML=list.map(o=>`<a class="ord" href="#/order/${o.id}"><div><b>Заказ №${o.id}</b><small>${dt(o.created_at)} · ${pl(o.items.length,['позиция','позиции','позиций'])}, ${unitsOf(o)} шт.</small></div>${stTag(o.status)}<span class="pr">${rub(+o.total)}</span></a>`).join('')+(more?'<div class="more"><button class="btn ghost" id="more">Показать ещё</button></div>':'');
+    box.innerHTML=list.map(o=>`<a class="ord" href="#/order/${o.id}"><div><b>Заказ №${o.id}</b><small>${dt(o.created_at)} · ${pl(o.items.length,['позиция','позиции','позиций'])}, ${unitsOf(o)} шт.</small></div>${stTag(o.status)}<span class="pr">${byn(+o.total)}</span></a>`).join('')+(more?'<div class="more"><button class="btn ghost" id="more">Показать ещё</button></div>':'');
     const b=$('#more');
     if(b)b.onclick=async()=>{b.disabled=true;b.textContent='Загрузка…';try{await page()}catch(x){toast(x.message,1);b.disabled=false;b.textContent='Показать ещё'}};
   };
@@ -459,16 +485,16 @@ async function orderPage(id){
   title('Заказ №'+o.id);
   await loadProducts(o.items.map(i=>i.product_id));
   const line=i=>{const p=S.prod.get(i.product_id);
-    return `<div class="ci">${p?`<a class="th2" href="#/product/${p.id}" aria-label="${esc(p.name)}">${art(p)}</a>`:'<div class="art" style="--h:0"><b>?</b></div>'}<div class="cm">${p?`<a href="#/product/${p.id}"><b>${esc(p.name)}</b></a><small>${esc(p.type)}</small>`:`<b>Товар №${i.product_id}</b><small>Информация о товаре недоступна</small>`}<small>${rub(+i.unit_price)} × ${i.quantity} шт.</small></div><div class="cr"><div class="pr">${rub(+i.unit_price*i.quantity)}</div></div></div>`};
+    return `<div class="ci">${p?`<a class="th2" href="#/product/${p.id}" aria-label="${esc(p.name)}">${art(p)}</a>`:'<div class="art" style="--h:0"><b>?</b></div>'}<div class="cm">${p?`<a href="#/product/${p.id}"><b>${esc(p.name)}</b></a><small>${esc(p.type)}</small>`:`<b>Товар №${i.product_id}</b><small>Информация о товаре недоступна</small>`}<small>${byn(+i.unit_price)} × ${i.quantity} шт.</small></div><div class="cr"><div class="pr">${byn(+i.unit_price*i.quantity)}</div></div></div>`};
   app.innerHTML=`<a class="back" href="#/orders">← Мои заказы</a><div class="bar"><h1>Заказ №${o.id}</h1>${stTag(o.status)}</div>
-  <div class="cart"><div>${o.items.map(line).join('')}</div><aside class="panel sum"><h2>Детали заказа</h2><div class="row"><span>Оформлен</span><span>${dt(o.created_at)}</span></div><div class="row"><span>Товаров</span><span>${unitsOf(o)} шт.</span></div><div class="row"><span>Итого</span><span class="pr">${rub(+o.total)}</span></div><div class="payb" id="payb"></div><small>Цены зафиксированы на момент оформления</small></aside></div>`;
+  <div class="cart"><div>${o.items.map(line).join('')}</div><aside class="panel sum"><h2>Детали заказа</h2><div class="row"><span>Оформлен</span><span>${dt(o.created_at)}</span></div><div class="row"><span>Товаров</span><span>${unitsOf(o)} шт.</span></div><div class="row"><span>Итого</span><span class="pr">${byn(+o.total)}</span></div><div class="payb" id="payb"></div><small>Цены зафиксированы на момент оформления</small></aside></div>`;
   if(o.status==='new'||o.status==='pending')payBlock(o.id);
 }
 // Кнопка «Оплатить»: ссылку на оплату даёт payments-service. Платёж создаётся по событию, поэтому сразу после заказа его может ещё не быть.
 async function payBlock(id){
   let p;try{p=await api('payments/order/'+id)}catch{return}
   const el=$('#payb');if(!el||p.status!=='pending')return;
-  el.innerHTML=`<a class="btn" href="/pay.html?token=${encodeURIComponent(p.pay_token)}">Оплатить ${esc(new Intl.NumberFormat('ru-RU',{style:'currency',currency:p.currency}).format(p.amount))}</a><small class="mu">Оплатить можно до ${dt(p.expires_at)}</small>`;
+  el.innerHTML=`<a class="btn" href="/pay.html?token=${encodeURIComponent(p.pay_token)}">Оплатить ${esc(p.currency==='BYN'?new Intl.NumberFormat('ru-RU',{minimumFractionDigits:2,maximumFractionDigits:2}).format(p.amount)+' Br':new Intl.NumberFormat('ru-RU',{style:'currency',currency:p.currency}).format(p.amount))}</a><small class="mu">Оплатить можно до ${dt(p.expires_at)}</small>`;
 }
 
 /* ---------- уведомления ---------- */

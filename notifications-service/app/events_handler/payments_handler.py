@@ -10,6 +10,12 @@ from app.models import NotificationLevelEnum, NotificationModel, NotificationTyp
 
 logger = logging.getLogger(__name__)
 
+CURRENCY_SYMBOLS = {"BYN": "Br"}   
+
+
+def _cur(code: str) -> str:
+    return CURRENCY_SYMBOLS.get(code, code)
+
 
 class BaseEvent(BaseModel):
     event_id: str
@@ -71,7 +77,7 @@ async def on_payment_created(body: bytes) -> None:
             level=NotificationLevelEnum.INFO,
             title="Заказ ожидает оплаты",
             text=(
-                f"Оплатите заказ {event.order_id} на сумму {event.amount:.2f} {event.currency} "
+                f"Оплатите заказ {event.order_id} на сумму {event.amount:.2f} {_cur(event.currency)} "
                 f"до {expires_at:%d.%m.%Y %H:%M} (UTC). Ссылка для оплаты: {event.pay_url}"
             ),
         )
@@ -98,7 +104,7 @@ async def on_payment_succeeded(body: bytes) -> None:
             event_type=NotificationTypeEnum.PAYMENT_SUCCEEDED,
             level=NotificationLevelEnum.SUCCESS,
             title="Оплата прошла успешно",
-            text=f"Заказ {event.order_id} оплачен. Сумма: {event.amount:.2f} {event.currency}",
+            text=f"Заказ {event.order_id} оплачен. Сумма: {event.amount:.2f} {_cur(event.currency)}",
         )
         .on_conflict_do_nothing(index_elements=["event_id"])
         .returning(NotificationModel.id)

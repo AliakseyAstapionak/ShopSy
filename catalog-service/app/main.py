@@ -6,7 +6,8 @@ from app.repository import CatalogRepo
 from app.publish_events import EventPublisher
 from app.schemas import (CatalogResponseSchema, ProductResponseSchema, CreateProductSchema, 
                          FiltersSchema, FavoriteToggleSchema, ArchiveToggleSchema, InternalProductsSchema,
-                         StockUpdateSchema, StockChangeSchema)
+                         StockUpdateSchema, StockChangeSchema, CategoriesSchema)
+from app.categories import CATEGORIES
 from app.rabbitmq import connect_rabbitmq, declare_exchange
 from app.database import engine
 from app.photos import (MEDIA_DIR, check_size_photo, check_format_image, make_key, save_photo_to_file,
@@ -48,6 +49,11 @@ async def create_product(product_data: CreateProductSchema,
     product = await CatalogRepo.create_product(**product_data.model_dump(), user_id=user_id, db=db)
     await publisher.product_created(product_id=product.id, user_id=product.user_id, name=product.name)
     return {'product': product}
+
+
+@app.get('/categories', response_model=CategoriesSchema)
+async def get_categories():
+    return {'categories': list(CATEGORIES)}
 
 
 @app.get('/my_favourites', response_model=CatalogResponseSchema)

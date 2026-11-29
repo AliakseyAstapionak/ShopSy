@@ -1,7 +1,15 @@
-from pydantic import BaseModel, Field, model_validator, ConfigDict, computed_field
+from pydantic import BaseModel, Field, model_validator, field_validator, ConfigDict, computed_field
 from enum import StrEnum
 from app.photos import build_url
 from app.models import MAX_STOCK
+from app.categories import CATEGORIES, normalize_category
+
+
+def _check_category(value: str) -> str:
+    category = normalize_category(value)
+    if category is None:
+        raise ValueError("Такой категории нет. Выберите одну из списка: GET /catalog/categories")
+    return category
 
 class PhotoSchema(BaseModel):
     model_config = ConfigDict(from_attributes=True)
@@ -38,6 +46,15 @@ class CreateProductSchema(BaseModel):
     description: str
     price: float
     stock: int = Field(ge=0, le=MAX_STOCK)
+
+    @field_validator("type")
+    @classmethod
+    def validate_type(cls, v: str) -> str:
+        return _check_category(v)
+
+
+class CategoriesSchema(BaseModel):
+    categories: list[str]
 
 
 class StockUpdateSchema(BaseModel):
@@ -95,6 +112,11 @@ class FiltersSchema(BaseModel):
     limit: int = Field(default=20, ge=1, le=100)
     offset: int = Field(default=0, ge=0)
     # my_products: bool = False
+
+    @field_validator("type")
+    @classmethod
+    def validate_type(cls, v: str | None) -> str | None:
+        return None if v is None else _check_category(v)
 
     @model_validator(mode="after")
     def validate_price_range(self) -> "FiltersSchema":

@@ -69,6 +69,7 @@ AVAILABILITY: Dict[tuple, set[UserRole]] = {
     # catalog
     ("POST", "catalog"): {'provider', 'admin'},
     ("GET", 'catalog'): {'public'},
+    ("GET", "catalog/categories"): {'public'},                       # словарь категорий
     ("GET", "catalog/my_archive"): {'provider', 'admin'},
     ("GET", "catalog/my_favourites"): {'customer', 'provider', 'admin'},
 
