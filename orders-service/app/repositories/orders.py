@@ -79,6 +79,29 @@ class OrderRepo:
         return list(res.all())
 
     @staticmethod
+    async def get_seller_timeline(db: AsyncSession, seller_id: int, since: datetime | None, unit: str) -> list[tuple]:
+        """Продажи продавца по отрезкам времени (час или день, по времени Минска): штуки и выручка."""
+        bucket = func.date_trunc(unit, func.timezone('Europe/Minsk', OrderModel.created_at))
+        stmt = (
+            select(
+                bucket.label("bucket"),
+                func.sum(OrderItemModel.quantity).label("units"),
+                func.sum(OrderItemModel.quantity * OrderItemModel.unit_price).label("revenue"),
+            )
+            .join(OrderModel, OrderModel.id == OrderItemModel.order_id)
+            .where(
+                OrderItemModel.seller_id == seller_id,
+                OrderModel.status.in_(SOLD_STATUSES),
+            )
+            .group_by(bucket)
+            .order_by(bucket)
+        )
+        if since is not None:
+            stmt = stmt.where(OrderModel.created_at >= since)
+        res = await db.execute(stmt)
+        return list(res.all())
+
+    @staticmethod
     async def count_seller_orders(db: AsyncSession, seller_id: int, since: datetime | None) -> int:
         stmt = (
             select(func.count(func.distinct(OrderItemModel.order_id)))

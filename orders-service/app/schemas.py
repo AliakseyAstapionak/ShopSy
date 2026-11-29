@@ -79,6 +79,12 @@ class SellerProductStat(BaseModel):
     orders_count: int
 
 
+class SellerTimelinePoint(BaseModel):
+    t: str            # начало отрезка по времени Минска, ISO без часового пояса: 2026-11-29T14:00:00
+    units: int
+    revenue: Decimal
+
+
 class SellerStatsOut(BaseModel):
     period: str
     date_from: datetime | None
@@ -87,3 +93,5 @@ class SellerStatsOut(BaseModel):
     revenue: Decimal
     orders_count: int
     products: list[SellerProductStat]
+    timeline_unit: str = 'day'      # hour | day | month
+    timeline: list[SellerTimelinePoint] = []

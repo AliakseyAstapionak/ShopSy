@@ -6,7 +6,7 @@
 
 const $=s=>document.querySelector(s),app=$('#app');
 const PAGE=20,MAXQ=1000,MAXP=5,MAXB=5*1024*1024,IMG_OK=['image/jpeg','image/png','image/webp'];
-const S={unread:0,nf:'unread',me:null,av:null,cats:[],F:{sort_by:'by_date'},tab:'active',sp:'week',nt:'my',sellers:new Map(),cart:new Map(),cartU:new Set(),busy:new Set(),cd:null,cs:0,prod:new Map(),sel:new Set(),ci:[]};
+const S={unread:0,nf:'unread',me:null,av:null,cats:[],F:{sort_by:'by_date'},tab:'active',sp:'week',sm:'revenue',nt:'my',sellers:new Map(),cart:new Map(),cartU:new Set(),busy:new Set(),cd:null,cs:0,prod:new Map(),sel:new Set(),ci:[]};
 // сброс данных пользователя (выход, истёкшая сессия)
 const clearMe=()=>{S.unread=0;S.me=null;S.av=null;S.cart=new Map();S.cartU=new Set();S.cd=null;S.cs++};
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -296,6 +296,24 @@ async function mine(){
 const PERIODS={day:'За день',week:'За неделю',month:'За месяц',all:'За всё время'};
 const PERIOD_HINT={day:'последние 24 часа',week:'последние 7 дней',month:'последние 30 дней',all:'всё время'};
 // Статистика продавца: считаются только оплаченные и выполненные заказы; период — по дате оформления заказа
+// график продаж: столбики по часам / дням / месяцам (данные приходят с orders-service уже без пропусков)
+const MON=['янв','фев','мар','апр','май','июн','июл','авг','сен','окт','ноя','дек'];
+function tlabel(t,unit,full){
+  const m=/(\d+)-(\d+)-(\d+)T(\d+):/.exec(t),d=+m[3],mo=MON[m[2]-1],y=m[1];
+  return unit==='hour'?(full?`${d} ${mo}, ${m[4]}:00`:`${m[4]}:00`):unit==='month'?`${mo} ${y}`:(full?`${d} ${mo} ${y}`:`${d} ${mo}`)}
+function niceMax(v){if(v<=0)return 1;const e=10**Math.floor(Math.log10(v)),f=v/e;return ([1,1.2,1.6,2,2.4,3,4,5,6,8].find(k=>f<=k)||10)*e}
+function salesChart(tl,unit,metric){
+  const W=720,H=260,L=56,R=10,T=14,B=30,w=W-L-R,h=H-T-B,rev=metric==='revenue';
+  const val=x=>rev?+x.revenue:x.units,max=niceMax(Math.max(...tl.map(val),0));
+  const bw=w/tl.length,bar=Math.max(1,Math.min(40,bw*.7));
+  const fmt=n=>rev?byn(n):n+' шт.';
+  const grid=[0,.25,.5,.75,1].map(k=>{const y=T+h-h*k;return `<line x1="${L}" x2="${W-R}" y1="${y}" y2="${y}" class="gl"/><text x="${L-8}" y="${y+4}" text-anchor="end" class="gt">${new Intl.NumberFormat('ru-RU',{maximumFractionDigits:2}).format(max*k)}</text>`}).join('');
+  const every=Math.ceil(tl.length/7);
+  const bars=tl.map((x,i)=>{const v=val(x),bh=v/max*h,cx=L+bw*i+bw/2;
+    return `<g class="bg"><rect x="${L+bw*i}" y="${T}" width="${bw}" height="${h}" fill="transparent"/>${v>0?`<rect x="${cx-bar/2}" y="${T+h-bh}" width="${bar}" height="${bh}" rx="3" class="bar"/>`:''}<title>${esc(tlabel(x.t,unit,1))}: ${esc(fmt(v))}${rev?` · ${x.units} шт.`:''}</title></g>`
+      +(i%every===0?`<text x="${cx}" y="${H-10}" text-anchor="middle" class="gt">${esc(tlabel(x.t,unit))}</text>`:'')}).join('');
+  return `<svg viewBox="0 0 ${W} ${H}" class="chart" role="img" aria-label="График продаж">${grid}${bars}</svg>`;
+}
 async function stats(){
   if(need(1))return;title('Статистика продаж');
   app.innerHTML=`<div class="bar"><h1>Статистика продаж</h1></div>
@@ -308,8 +326,12 @@ async function stats(){
   if(per!==S.sp)return;
   const row=p=>{const pr=S.prod.get(p.product_id);
     return `<div class="ord"><div>${pr?`<a href="#/product/${pr.id}"><b>${esc(pr.name)}</b></a>`:`<b>Товар №${p.product_id}</b>`}<small>${pl(p.orders_count,['заказ','заказа','заказов'])} · ${byn(+p.revenue)}</small></div><span class="pr">${p.units_sold} шт.</span></div>`};
+  const tl=d.timeline||[],drawChart=()=>{const c=$('#chb');if(c)c.innerHTML=salesChart(tl,d.timeline_unit,S.sm)};
   $('#st').innerHTML=`<div class="stats"><div class="panel"><small>Продано товаров</small><div class="pr big">${d.units_sold} шт.</div></div><div class="panel"><small>Выручка</small><div class="pr big">${byn(+d.revenue)}</div></div><div class="panel"><small>Заказов</small><div class="pr big">${d.orders_count}</div></div></div>
+  ${tl.length?`<div class="panel"><div class="bar"><h2>Динамика продаж · ${PERIOD_HINT[per]}</h2><span class="tabs" id="sm">${[['revenue','Выручка'],['units','Штуки']].map(([k,v])=>`<button class="chip${S.sm===k?' on':''}" data-sm="${k}">${v}</button>`).join('')}</span></div><div id="chb"></div></div>`:''}
   <h2>По товарам · ${PERIOD_HINT[per]}</h2>${d.products.map(row).join('')}`;
+  drawChart();
+  const sm=$('#sm');if(sm)sm.onclick=e=>{const b=e.target.closest('[data-sm]');if(!b)return;S.sm=b.dataset.sm;sm.querySelectorAll('.chip').forEach(x=>x.classList.toggle('on',x===b));drawChart()};
 }
 
 async function newp(){
