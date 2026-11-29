@@ -1,13 +1,14 @@
 from pydantic import BaseModel, Field, model_validator, ConfigDict, computed_field
 from enum import StrEnum
 from app.photos import build_url
+from app.models import MAX_STOCK
 
 class PhotoSchema(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
     id: int
     position: int
-    storage_key: str = Field(exclude=True)   # внутренний ключ наружу не отдаём
+    storage_key: str = Field(exclude=True)   
 
     @computed_field
     @property
@@ -25,6 +26,7 @@ class ProductSchema(BaseModel):
     description: str
     price: float
     archived: bool
+    stock: int
     is_favorite: bool = False
     photos: list[PhotoSchema] = []
 
@@ -35,6 +37,27 @@ class CreateProductSchema(BaseModel):
     type: str
     description: str
     price: float
+    stock: int = Field(ge=0, le=MAX_STOCK)
+
+
+class StockUpdateSchema(BaseModel):
+    stock: int = Field(ge=0, le=MAX_STOCK)
+
+
+class StockItemSchema(BaseModel):
+    product_id: int = Field(gt=0)
+    quantity: int = Field(ge=1, le=1000)
+
+
+class StockChangeSchema(BaseModel):
+    items: list[StockItemSchema] = Field(min_length=1, max_length=100)
+
+    def as_dict(self) -> dict[int, int]:
+        # если один товар указан дважды — складываем
+        res: dict[int, int] = {}
+        for i in self.items:
+            res[i.product_id] = res.get(i.product_id, 0) + i.quantity
+        return res
 
 
 class ProductResponseSchema(BaseModel):

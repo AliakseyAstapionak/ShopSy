@@ -3,9 +3,11 @@ from datetime import datetime
 
 from aio_pika.abc import AbstractIncomingMessage
 from pydantic import BaseModel, ValidationError
-from sqlalchemy import update
-from app.models import OrderModel, OrderStatus
+from sqlalchemy import update, select
+from app.models import OrderModel, OrderStatus, OrderItemModel
 from app.database import async_session
+from app.client import CatalogClient
+from app.config import urlsettings
 
 logger = logging.getLogger(__name__)
 
@@ -93,13 +95,23 @@ async def on_payment_expired(body: bytes) -> None:
         .returning(OrderModel.id)
         .execution_options(synchronize_session=False)
     )
-    async with async_session() as db:
-        result = await db.execute(stmt)
-        await db.commit()
+    catalog = CatalogClient(urlsettings.CATALOG_URL)
+    try:
+        async with async_session() as db:
+            order_id = (await db.execute(stmt)).scalar_one_or_none()
+            if order_id is not None:
+                rows = (await db.execute(
+                    select(OrderItemModel.product_id, OrderItemModel.quantity)
+                    .where(OrderItemModel.order_id == order_id)
+                )).all()
+                await catalog.release_stock({r.product_id: r.quantity for r in rows})
+            await db.commit()
+    finally:
+        await catalog.close()
 
-    if result.scalar_one_or_none() is not None:
+    if order_id is not None:
         logger.info(
-            "Order cancelled, payment expired, order_id=%s payment_id=%s event_id=%s",
+            "Order cancelled, payment expired, stock returned, order_id=%s payment_id=%s event_id=%s",
             event.order_id, event.payment_id, event.event_id,
         )
     else:

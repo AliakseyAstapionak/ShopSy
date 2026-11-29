@@ -23,6 +23,7 @@ class ProductSchema(BaseModel):
     description: str
     price: float
     archived: bool
+    stock: int = 0
     is_favorite: bool = False
     photos: list[PhotoSchema] = []
 

@@ -5,7 +5,8 @@ from app.dependencies import get_db, get_current_user_id, get_publisher, get_cur
 from app.repository import CatalogRepo
 from app.publish_events import EventPublisher
 from app.schemas import (CatalogResponseSchema, ProductResponseSchema, CreateProductSchema, 
-                         FiltersSchema, FavoriteToggleSchema, ArchiveToggleSchema, InternalProductsSchema)
+                         FiltersSchema, FavoriteToggleSchema, ArchiveToggleSchema, InternalProductsSchema,
+                         StockUpdateSchema, StockChangeSchema)
 from app.rabbitmq import connect_rabbitmq, declare_exchange
 from app.database import engine
 from app.photos import (MEDIA_DIR, check_size_photo, check_format_image, make_key, save_photo_to_file,
@@ -32,7 +33,6 @@ async def lifespan(app: FastAPI):
 
 app = FastAPI(lifespan=lifespan)
 
-# сюда вшил и my_products(пока что убрал!!!)
 @app.get('/', response_model=CatalogResponseSchema)
 async def get_catalog(filters: Annotated[FiltersSchema, Query()], user_id = Depends(get_current_user_id_for_public_api), db: AsyncSession = Depends(get_db)):
     catalog, total = await CatalogRepo.get_catalog(filters=filters, user_id=user_id, db=db)
@@ -99,6 +99,14 @@ async def delete_photo(product_id: int, photo_id: int,
     return {'product': product}
 
 
+@app.patch('/{product_id}/stock', response_model=ProductResponseSchema)
+async def update_stock(product_id: int, data: StockUpdateSchema,
+                       user_id: int = Depends(get_current_user_id),
+                       db: AsyncSession = Depends(get_db)):
+    product = await CatalogRepo.set_stock(product_id=product_id, user_id=user_id, stock=data.stock, db=db)
+    return {'product': product}
+
+
 @app.put('/{product_id}/toggle_archive')
 async def toggle_archive(product_id: int, user_id = Depends(get_current_user_id), db = Depends(get_db)):
     is_archive = await CatalogRepo.toggle_archive(
@@ -139,6 +147,19 @@ async def get_products_by_ids(
 
     products = await CatalogRepo.get_products_by_ids(id_list, db)
     return {"products": products}
+
+
+# внутренние методы для orders-service (через api-gateway не доступны)
+@app.post('/internal/stock/reserve')
+async def reserve_stock(data: StockChangeSchema, db: AsyncSession = Depends(get_db)):
+    await CatalogRepo.reserve_stock(data.as_dict(), db)
+    return {"msg": "Остаток зарезервирован"}
+
+
+@app.post('/internal/stock/release')
+async def release_stock(data: StockChangeSchema, db: AsyncSession = Depends(get_db)):
+    await CatalogRepo.release_stock(data.as_dict(), db)
+    return {"msg": "Остаток возвращён"}
 
 
 mimetypes.add_type("image/webp", ".webp")

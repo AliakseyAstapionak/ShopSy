@@ -5,8 +5,11 @@ from app.schemas import CreateOrderSchema, OrderOut
 from app.repositories.orders import OrderRepo
 from app.repositories.basket import BasketRepo
 from decimal import Decimal
+import logging
 
 
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix='/order')
 
@@ -25,26 +28,39 @@ async def create_order(order: CreateOrderSchema, user_id = Depends(get_current_u
         Decimal('0'),
     )
 
-    new_order = await OrderRepo.create_order(db=db, user_id=user_id, total=total)
-    for p in products.values():
-        await OrderRepo.create_order_item(
-            db=db,
-            order_id=new_order.id,
-            product_id=p['product_id'],
-            seller_id=p['product']['user_id'],
-            quantity=p['quantity'],
-            unit_price=Decimal(str(p['product']['price'])),
-        )
+    # Сначала резервируем остаток в каталоге (атомарно, всё или ничего). Если не хватает — 409 с понятным текстом.
+    reserved = {p['product_id']: p['quantity'] for p in products.values()}
+    await catalog_client.reserve_stock(reserved)
 
-    if order.from_basket:
-        await BasketRepo.remove_items(
-            db=db,
-            user_id=user_id,
-            product_ids=[id for id in products.keys()],
-        )
+    try:
+        new_order = await OrderRepo.create_order(db=db, user_id=user_id, total=total)
+        for p in products.values():
+            await OrderRepo.create_order_item(
+                db=db,
+                order_id=new_order.id,
+                product_id=p['product_id'],
+                seller_id=p['product']['user_id'],
+                quantity=p['quantity'],
+                unit_price=Decimal(str(p['product']['price'])),
+            )
 
-    await db.commit()
-    await db.refresh(new_order)
+        if order.from_basket:
+            await BasketRepo.remove_items(
+                db=db,
+                user_id=user_id,
+                product_ids=[id for id in products.keys()],
+            )
+
+        await db.commit()
+        await db.refresh(new_order)
+    except Exception:
+        # заказ не создался — возвращаем зарезервированный остаток
+        await db.rollback()
+        try:
+            await catalog_client.release_stock(reserved)
+        except Exception:
+            logger.exception("Не удалось вернуть остаток после неудачного заказа: %s", reserved)
+        raise
 
     await publisher.on_order_created(order_id=new_order.id, user_id=new_order.user_id, status=new_order.status, total=new_order.total)
 # сообщение пользователю и сообщение payments-service

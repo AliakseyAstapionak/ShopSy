@@ -54,6 +54,8 @@ class OrderRepo:
 
     @staticmethod
     async def get_seller_stats(db: AsyncSession, seller_id: int, since: datetime | None) -> list[tuple]:
+        """Проданные товары продавца: по каждому товару — штуки, выручка, число заказов.
+        Считаются только оплаченные и выполненные заказы."""
         units = func.sum(OrderItemModel.quantity)
         revenue = func.sum(OrderItemModel.quantity * OrderItemModel.unit_price)
         stmt = (

@@ -1,6 +1,6 @@
 from fastapi import HTTPException, status
 from sqlalchemy.ext.asyncio import AsyncSession
-from app.models import ProductModel, FavoriteModel, ProductPhotoModel, MAX_PHOTOS
+from app.models import ProductModel, FavoriteModel, ProductPhotoModel, MAX_PHOTOS, MAX_STOCK
 from app.schemas import FiltersSchema, FiltersSortEnum, ProductSchema
 from sqlalchemy import Select, asc, desc, select, delete, insert, not_, func, update
 from sqlalchemy.exc import IntegrityError
@@ -106,8 +106,8 @@ class CatalogRepo:
         return items, total
 
     @staticmethod
-    async def create_product(user_id: int, name: str, type: str, description: str, price: float ,db: AsyncSession) -> ProductModel:
-        product = ProductModel(user_id=user_id, name=name,type=type, description=description, price=price, photos=[])
+    async def create_product(user_id: int, name: str, type: str, description: str, price: float, stock: int, db: AsyncSession) -> ProductModel:
+        product = ProductModel(user_id=user_id, name=name,type=type, description=description, price=price, stock=stock, photos=[])
         db.add(product)
         await db.commit()
         await db.refresh(product)
@@ -210,3 +210,52 @@ class CatalogRepo:
     async def get_products_by_ids(ids: list[int], db: AsyncSession) -> list[ProductModel]:
         res = await db.execute(select(ProductModel).where(ProductModel.id.in_(ids)))
         return list(res.scalars().all())
+
+    @staticmethod
+    async def set_stock(product_id: int, user_id: int, stock: int, db: AsyncSession) -> ProductModel:
+        product = await db.get(ProductModel, product_id)
+        if product is None:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Товар не найден")
+        if product.user_id != user_id:
+            raise HTTPException(status_code=status.HTTP_406_NOT_ACCEPTABLE, detail="Вы не можете менять количество чужих товаров")
+        product.stock = stock
+        await db.commit()
+        return product
+
+    @staticmethod
+    async def reserve_stock(items: dict[int, int], db: AsyncSession) -> None:
+        """Списывает остаток под заказ. Всё или ничего: если хоть одного товара не хватает — не списывается ничего.
+        Проверка и списание — один UPDATE, поэтому два покупателя не заберут последнюю штуку одновременно."""
+        # одинаковый порядок блокировок, чтобы параллельные заказы не взаимоблокировались
+        for product_id in sorted(items):
+            qty = items[product_id]
+            res = await db.execute(
+                update(ProductModel)
+                .where(ProductModel.id == product_id, ProductModel.stock >= qty, not_(ProductModel.archived))
+                .values(stock=ProductModel.stock - qty)
+                .returning(ProductModel.id)
+                .execution_options(synchronize_session=False)
+            )
+            if res.scalar_one_or_none() is None:
+                await db.rollback()
+                product = await db.get(ProductModel, product_id)
+                if product is None or product.archived:
+                    detail = f"Товар {product_id} недоступен"
+                elif product.stock <= 0:
+                    detail = f"Товар «{product.name}» закончился"
+                else:
+                    detail = f"Товара «{product.name}» в наличии только {product.stock} шт."
+                raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=detail)
+        await db.commit()
+
+    @staticmethod
+    async def release_stock(items: dict[int, int], db: AsyncSession) -> None:
+        """Возвращает остаток (заказ отменён или не оформился)."""
+        for product_id in sorted(items):
+            await db.execute(
+                update(ProductModel)
+                .where(ProductModel.id == product_id)
+                .values(stock=func.least(ProductModel.stock + items[product_id], MAX_STOCK))
+                .execution_options(synchronize_session=False)
+            )
+        await db.commit()

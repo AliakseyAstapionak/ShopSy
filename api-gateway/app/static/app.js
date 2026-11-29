@@ -16,7 +16,11 @@ const since=d=>new Date(d).toLocaleDateString('ru-RU',{month:'long',year:'numeri
 const ROLE={customer:'Покупатель',provider:'Продавец',admin:'Администратор'};
 const SORTS={by_date:'Сначала новые',by_name:'По названию',by_price_asc:'Сначала дешевле',by_price_desc:'Сначала дороже'};
 const LV={info:'ℹ️',created:'✨',deleted:'🗑️',success:'✅',warning:'⚠️',error:'⛔'};
-const OPAGE=10;
+const OPAGE=10,MAXSTOCK=1000000;
+// «мало товара»: меньше 10 / 25 / 50 штук. 0 — «нет в наличии» (отдельно), 50 и больше — ничего не показываем
+const lowTier=n=>n<=0?0:n<10?10:n<25?25:n<50?50:0;
+const lowTag=p=>{const t=lowTier(p.stock);return t?`<i class="tag low l${t}">Осталось менее ${t} шт.</i>`:''};
+const STK=new Map();   // product_id → остаток (запоминаем при отрисовке, чтобы «+» в корзине не превышал наличие)
 const STATUS={new:'Новый',pending:'Ожидает оплаты',paid:'Оплачен',completed:'Выполнен',cancelled:'Отменён'};
 const pl=(n,a)=>{const m=n%100,d=n%10;return n+' '+(m>10&&m<15?a[2]:d===1?a[0]:d>1&&d<5?a[1]:a[2])};
 const isSeller=()=>S.me&&['provider','admin'].includes(S.me.role);
@@ -101,7 +105,7 @@ const badFile=f=>!IMG_OK.includes(f.type)?'Допустимы только jpeg,
 function card(p,extra=''){
   const own=isOwn(p),cc=cartCtl(p);
   return `<article class="card"><a href="#/product/${p.id}" aria-label="${esc(p.name)}">${art(p)}</a>
-  ${own||p.archived?`<div class="tags">${own?'<i class="tag own">Ваш товар</i>':''}${p.archived?'<i class="tag arch">В архиве</i>':''}</div>`:''}
+  ${own||p.archived||p.stock<=0||lowTier(p.stock)?`<div class="tags">${own?`<i class="tag own">Ваш товар · ${p.stock} шт.</i>`:''}${p.archived?'<i class="tag arch">В архиве</i>':''}${p.stock<=0?'<i class="tag arch">Нет в наличии</i>':own?'':lowTag(p)}</div>`:''}
   ${own?'':`<button class="heart${p.is_favorite?' on':''}" data-fav="${p.id}" aria-label="В избранное">${p.is_favorite?'♥':'♡'}</button>`}
   <a class="cb" href="#/product/${p.id}"><small>${esc(p.type)}</small><h3>${esc(p.name)}</h3><div class="pr">${rub(p.price)}</div></a>${cc?`<div class="cf">${cc}</div>`:''}${extra}</article>`;
 }
@@ -217,9 +221,12 @@ async function product(id){
   const {product:p}=await api('catalog/'+id),own=isOwn(p);S.prod.set(p.id,p);
   title(p.name);
   app.innerHTML=`<a class="back" href="#/">← В каталог</a><div class="pd">${gallery(p,own)}<div><span class="tag">${esc(p.type)}</span>${own?'<i class="tag own">Ваш товар</i>':''}${p.archived?'<i class="tag arch">В архиве</i>':''}
-  <h1>${esc(p.name)}</h1><div class="pr big">${rub(p.price)}</div><p class="desc">${esc(p.description)||'<span class="mu">Описание не указано</span>'}</p>
+  <h1>${esc(p.name)}</h1><div class="pr big">${rub(p.price)}</div>${stockLine(p)}<p class="desc">${esc(p.description)||'<span class="mu">Описание не указано</span>'}</p>
   <div id="sl" data-uid="${p.user_id}">${sellerLink(S.sellers.get(p.user_id)||null,p.user_id,own)}</div>
   <div class="acts">${own?archBtn(p):cartCtl(p,1)+buyBtn(p)+`<button class="btn ghost${p.is_favorite?' on':''}" id="pf" data-fav="${p.id}" data-t="1">${p.is_favorite?'♥ В избранном':'♡ В избранное'}</button>`}</div></div></div>`;
+  if(own)form('sf',async v=>{const n=Number(v.stock);
+    if(!Number.isInteger(n)||n<0||n>MAXSTOCK)throw new Error(`Количество — целое число от 0 до ${MAXSTOCK}`);
+    await api(`catalog/${p.id}/stock`,{method:'PATCH',body:{stock:n}});toast('Количество обновлено');route()});
   const th=[...document.querySelectorAll('[data-ph]')];
   th.forEach(b=>b.onclick=()=>{$('#gm').innerHTML=art(p,+b.dataset.ph);th.forEach(x=>x.parentNode.classList.toggle('on',x===b))});
   document.querySelectorAll('[data-phdel]').forEach(b=>b.onclick=async()=>{
@@ -286,14 +293,15 @@ function newp(){
   if(need(1))return;title('Новый товар');
   app.innerHTML=`<div class="auth wide"><a class="back" href="#/my-products">← Мои товары</a><h1>Новый товар</h1><form id="nf">${fld('name','Название','required maxlength=100')}
   <label>Категория<input name="type" list="tl" required maxlength=50><datalist id="tl">${[...S.types].map(t=>`<option value="${esc(t)}">`).join('')}</datalist></label>
-  <label>Описание<textarea name="description" rows=5></textarea></label>${fld('price','Цена, ₽','type=number min=0 step=0.01 required')}
+  <label>Описание<textarea name="description" rows=5></textarea></label>${fld('price','Цена, ₽','type=number min=0 step=0.01 required')}${fld('stock','Количество, шт.',`type=number min=0 max=${MAXSTOCK} step=1 required`,'Сколько штук есть в наличии. Позже можно изменить на странице товара')}
   <label>Фото<input name="photos" type="file" accept="image/jpeg,image/png,image/webp" multiple><small>До ${MAXP} фото · jpeg, png, webp · до 5 МБ каждое</small></label>
   <div class="err"></div><button class="btn" type="submit">Опубликовать</button></form></div>`;
   form('nf',async v=>{
     const files=[...$('#nf [name=photos]').files];delete v.photos;
     if(files.length>MAXP)throw new Error(`Можно загрузить не больше ${MAXP} фото`);
     for(const f of files){const e=badFile(f);if(e)throw new Error(`${f.name}: ${e}`)}
-    v.price=parseFloat(v.price);
+    v.price=parseFloat(v.price);v.stock=parseInt(v.stock,10);
+    if(!Number.isInteger(v.stock)||v.stock<0||v.stock>MAXSTOCK)throw new Error(`Количество — целое число от 0 до ${MAXSTOCK}`);
     const {product:p}=await api('catalog',{method:'POST',body:v});S.types.add(p.type);
     let fail=0;
     for(const f of files){const fd=new FormData();fd.append('file',f);   // по одному, чтобы сохранился порядок
@@ -309,10 +317,18 @@ const cq=id=>S.cart.get(id)||0;
 function ccHTML(id,full){
   const q=cq(id),b=S.busy.has(id)?' disabled':'';
   if(!q)return `<button type="button" class="btn" data-cadd="${id}"${b}>В корзину</button>`;
-  return `<div class="step" role="group" aria-label="Количество в корзине"><button type="button" data-cdec="${id}" aria-label="Убрать одну штуку"${b}>−</button><output aria-live="polite">${q}</output><button type="button" data-cinc="${id}" aria-label="Добавить ещё одну"${b||(q>=MAXQ?' disabled':'')}>+</button></div>`+(full?'<a class="btn ghost" href="#/cart">Перейти в корзину</a>':'');
+  return `<div class="step" role="group" aria-label="Количество в корзине"><button type="button" data-cdec="${id}" aria-label="Убрать одну штуку"${b}>−</button><output aria-live="polite">${q}</output><button type="button" data-cinc="${id}" aria-label="Добавить ещё одну"${b||(q>=MAXQ||q>=(STK.get(id)??MAXQ)?' disabled':'')}>+</button></div>`+(full?'<a class="btn ghost" href="#/cart">Перейти в корзину</a>':'');
 }
-const buyBtn=p=>p.archived?'':`<button type="button" class="btn buy" data-buy="${p.id}">Купить сейчас</button>`;
-const cartCtl=(p,full)=>isOwn(p)?'':p.archived?'<small class="mu">Товар в архиве</small>':`<div class="cc" data-cc="${p.id}"${full?' data-full="1"':''}>${ccHTML(p.id,full)}</div>`;
+const stockLine=p=>{STK.set(p.id,p.stock);
+  const lt=lowTier(p.stock),own=isOwn(p);
+  const t=p.stock<=0?'<span class="stk out">Нет в наличии</span>'
+    :own?`<span class="stk">В наличии: ${p.stock} шт.</span>`
+    :lt?`<span class="stk low l${lt}"><i class="dot"></i>Осталось менее ${lt} шт.${lt===10?' — скоро закончится':''}</span>`
+    :'<span class="stk">В наличии</span>';
+  return `<div class="stkrow">${t}</div>`+(isOwn(p)?`<form id="sf" class="stf"><label>Количество на складе<input name="stock" type="number" min="0" max="${MAXSTOCK}" step="1" value="${p.stock}" required></label><button class="btn sm" type="submit">Сохранить</button><div class="err"></div></form>`:'')};
+const buyBtn=p=>p.archived||p.stock<=0?'':`<button type="button" class="btn buy" data-buy="${p.id}">Купить сейчас</button>`;
+const cartCtl=(p,full)=>{STK.set(p.id,p.stock);return cartCtl0(p,full)};
+const cartCtl0=(p,full)=>isOwn(p)?'':p.archived?'<small class="mu">Товар в архиве</small>':p.stock<=0?'<small class="mu">Нет в наличии</small>':`<div class="cc" data-cc="${p.id}"${full?' data-full="1"':''}>${ccHTML(p.id,full)}</div>`;
 const paintOne=el=>{el.innerHTML=ccHTML(+el.dataset.cc,el.dataset.full)};
 const paint=id=>document.querySelectorAll(`[data-cc="${id}"]`).forEach(paintOne);
 const paintAll=()=>document.querySelectorAll('[data-cc]').forEach(paintOne);
@@ -359,9 +375,9 @@ async function cart(){
 function cartLine(i){
   const p=i.product,id=i.product_id,ck=(on,dis)=>`<input type="checkbox" data-csel="${id}" aria-label="Выбрать для заказа"${on?' checked':''}${dis?' disabled':''}>`;
   if(!p)return `<div class="ci sel off">${ck(0,1)}<div class="art" style="--h:0"><b>?</b></div><div class="cm"><b>Товар №${id}</b><small class="offn">Товар больше не продаётся</small></div><div class="cr"><button type="button" class="lnk" data-crm="${id}">Удалить</button></div></div>`;
-  const off=!i.available;
+  const off=!i.available;STK.set(p.id,p.stock);
   return `<div class="ci sel${off?' off':''}">${ck(!off&&S.sel.has(id),off)}<a class="th2" href="#/product/${p.id}" aria-label="${esc(p.name)}">${art(p)}</a>
-  <div class="cm"><a href="#/product/${p.id}"><b>${esc(p.name)}</b></a><small>${esc(p.type)}</small>${off?'<small class="offn">Товар в архиве — его нельзя заказать</small>':`<small>${rub(p.price)} за шт.</small>`}</div>
+  <div class="cm"><a href="#/product/${p.id}"><b>${esc(p.name)}</b></a><small>${esc(p.type)}</small>${off?`<small class="offn">${p.archived?'Товар в архиве':'Нет в наличии'} — его нельзя заказать</small>`:`<small>${rub(p.price)} за шт.</small>`}${!off&&i.quantity>p.stock?`<small class="offn">В наличии только ${p.stock} шт. — уменьшите количество</small>`:''}</div>
   <div class="cr">${off?'':`<div class="cc" data-cc="${p.id}">${ccHTML(p.id)}</div><div class="pr">${rub(p.price*i.quantity)}</div>`}<button type="button" class="lnk" data-crm="${id}">Удалить</button></div></div>`;
 }
 // Рисует корзину из S.cd (ответ сервера) и S.cart (актуальные количества) — без лишних запросов при каждом клике на +/−

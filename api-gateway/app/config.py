@@ -98,6 +98,7 @@ PATTERN_AVAILABILITY: Dict[tuple, set[UserRole]] = {
 
     ("GET", r"^/?catalog/\d+$"): {"public"},
     ("GET", r"^/?catalog/media/products/[^/]+$"): {"public"},
+    ("PATCH", r"^/?catalog/\d+/stock$"): {"provider", "admin"},             # продавец меняет количество товара
     ("POST", r"^/?catalog/\d+/photos$"): {"provider", "admin"},
     ("DELETE", r"^/?catalog/\d+/photos/\d+$"): {"provider", "admin"},
     ("PUT", r"^/?catalog/\d+/toggle_favourite$"): {"customer", 'provider', 'admin'},

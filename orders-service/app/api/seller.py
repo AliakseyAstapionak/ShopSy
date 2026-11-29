@@ -53,7 +53,6 @@ async def seller_stats(
         date_to=now,
         units_sold=sum(p.units_sold for p in products),
         revenue=sum((p.revenue for p in products), Decimal('0')),
-        # заказ с несколькими товарами продавца считаем один раз
         orders_count=await OrderRepo.count_seller_orders(db=db, seller_id=seller_id, since=since),
         products=products,
     )
