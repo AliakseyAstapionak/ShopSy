@@ -9,6 +9,7 @@ from app.client import CatalogClient
 from app.database import engine
 from app.api.basket import router as basket_router
 from app.api.orders import router as orders_router
+from app.api.seller import router as seller_router
 
 PAYMENTS_QUEUE_NAME = 'orders.payments_queue'
 
@@ -41,3 +42,4 @@ async def lifespan(app: FastAPI):
 app = FastAPI(lifespan=lifespan)
 app.include_router(basket_router)
 app.include_router(orders_router)
+app.include_router(seller_router)

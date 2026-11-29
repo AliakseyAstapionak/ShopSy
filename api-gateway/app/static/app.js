@@ -1,12 +1,12 @@
 /* Shopsy — фронтенд (SPA на чистом JS, раздаётся api-gateway из /static)
    Страница оплаты — отдельный pay.html (ссылка /pay.html?token=…), кнопка «Оплатить» — на странице заказа.
-   Маршруты (hash): / · /product/:id · /seller/:id · /favourites · /cart · /orders · /order/:id · /my-products · /new · /notifications · /profile · /login · /register
+   Маршруты (hash): / · /product/:id · /seller/:id · /favourites · /cart · /orders · /order/:id · /my-products · /stats · /new · /notifications · /profile · /login · /register
    Поиск товаров продавца — только по ссылке «Все товары» на карточке товара (id продавца в фильтрах каталога не показываем).
    Фото товаров: до 5 штук, отдаёт catalog-service через /gateway/catalog/media/... */
 
 const $=s=>document.querySelector(s),app=$('#app');
 const PAGE=20,MAXQ=1000,MAXP=5,MAXB=5*1024*1024,IMG_OK=['image/jpeg','image/png','image/webp'];
-const S={unread:0,nf:'unread',me:null,av:null,types:new Set(),F:{sort_by:'by_date'},tab:'active',nt:'my',sellers:new Map(),cart:new Map(),cartU:new Set(),busy:new Set(),cd:null,cs:0,prod:new Map(),sel:new Set(),ci:[]};
+const S={unread:0,nf:'unread',me:null,av:null,types:new Set(),F:{sort_by:'by_date'},tab:'active',sp:'week',nt:'my',sellers:new Map(),cart:new Map(),cartU:new Set(),busy:new Set(),cd:null,cs:0,prod:new Map(),sel:new Set(),ci:[]};
 // сброс данных пользователя (выход, истёкшая сессия)
 const clearMe=()=>{S.unread=0;S.me=null;S.av=null;S.cart=new Map();S.cartU=new Set();S.cd=null;S.cs++};
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -51,7 +51,7 @@ function toast(m,bad){const t=document.createElement('div');t.className='toast'+
 /* ---------- шапка ---------- */
 function head(){
   const m=S.me;
-  $('#nav').innerHTML=m?`<a href="#/favourites">♡ <span>Избранное</span></a>${isSeller()?'<a href="#/my-products">🏷️ <span>Мои товары</span></a>':''}<a href="#/orders">📦 <span>Заказы</span></a><a href="#/cart" aria-label="Корзина">🛒 <span>Корзина</span><i class="bdg" id="cb" hidden></i></a><a href="#/notifications" aria-label="Уведомления">🔔 <span>Уведомления</span><i class="bdg" id="nb" hidden></i></a><a href="#/profile" class="me">${ava(S.av,m.username,32)}<span>${esc(m.username)}</span></a>`
+  $('#nav').innerHTML=m?`<a href="#/favourites">♡ <span>Избранное</span></a>${isSeller()?'<a href="#/my-products">🏷️ <span>Мои товары</span></a><a href="#/stats">📊 <span>Статистика</span></a>':''}<a href="#/orders">📦 <span>Заказы</span></a><a href="#/cart" aria-label="Корзина">🛒 <span>Корзина</span><i class="bdg" id="cb" hidden></i></a><a href="#/notifications" aria-label="Уведомления">🔔 <span>Уведомления</span><i class="bdg" id="nb" hidden></i></a><a href="#/profile" class="me">${ava(S.av,m.username,32)}<span>${esc(m.username)}</span></a>`
   :'<a class="btn ghost" href="#/login">Войти</a><a class="btn" href="#/register">Регистрация</a>';
   mark();badge();nbadge();
 }
@@ -168,6 +168,7 @@ document.addEventListener('click',async e=>{
   const co=e.target.closest('[data-checkout]');
   if(co)return checkout(co);
   const t=e.target.closest('[data-tab]');if(t){S.tab=t.dataset.tab;route()}
+  const sp=e.target.closest('[data-sp]');if(sp){S.sp=sp.dataset.sp;route()}
   const n=e.target.closest('[data-nt]');if(n){S.nt=n.dataset.nt;route()}
   const nf=e.target.closest('[data-nf]');if(nf){S.nf=nf.dataset.nf;route()}
 });
@@ -260,6 +261,25 @@ async function mine(){
   // «в продаже» — обычный каталог с фильтром по своему id; архив — отдельный эндпоинт
   await listing($('#grid'),arch?'catalog/my_archive':'catalog',arch?{}:{provider_id:S.me.id},{extra:archBtn,
     empty:empty(arch?'Архив пуст':'Вы пока ничего не продаёте',arch?'Скрытые товары появятся здесь':'Добавьте первый товар',arch?'':'<a class="btn" href="#/new">+ Добавить товар</a>')});
+}
+
+const PERIODS={day:'За день',week:'За неделю',month:'За месяц',all:'За всё время'};
+const PERIOD_HINT={day:'последние 24 часа',week:'последние 7 дней',month:'последние 30 дней',all:'всё время'};
+// Статистика продавца: считаются только оплаченные и выполненные заказы; период — по дате оформления заказа
+async function stats(){
+  if(need(1))return;title('Статистика продаж');
+  app.innerHTML=`<div class="bar"><h1>Статистика продаж</h1></div>
+  <div class="tabs">${Object.entries(PERIODS).map(([k,v])=>`<button class="chip${S.sp===k?' on':''}" data-sp="${k}">${v}</button>`).join('')}</div><div id="st">${sk()}</div>`;
+  const per=S.sp;let d;
+  try{d=await api('orders/seller/stats?period='+per)}catch(x){if(per===S.sp)$('#st').innerHTML=empty('Не удалось загрузить',esc(x.message),retry);return}
+  if(per!==S.sp)return;   // за время загрузки переключили период — этот ответ уже не нужен
+  if(!d.products.length){$('#st').innerHTML=empty('Продаж пока нет','За выбранный период никто не купил ваши товары (учитываются только оплаченные заказы)');return}
+  await loadProducts(d.products.map(p=>p.product_id));
+  if(per!==S.sp)return;
+  const row=p=>{const pr=S.prod.get(p.product_id);
+    return `<div class="ord"><div>${pr?`<a href="#/product/${pr.id}"><b>${esc(pr.name)}</b></a>`:`<b>Товар №${p.product_id}</b>`}<small>${pl(p.orders_count,['заказ','заказа','заказов'])} · ${rub(+p.revenue)}</small></div><span class="pr">${p.units_sold} шт.</span></div>`};
+  $('#st').innerHTML=`<div class="stats"><div class="panel"><small>Продано товаров</small><div class="pr big">${d.units_sold} шт.</div></div><div class="panel"><small>Выручка</small><div class="pr big">${rub(+d.revenue)}</div></div><div class="panel"><small>Заказов</small><div class="pr big">${d.orders_count}</div></div></div>
+  <h2>По товарам · ${PERIOD_HINT[per]}</h2>${d.products.map(row).join('')}`;
 }
 
 function newp(){
@@ -621,7 +641,7 @@ async function profileEdit(sec){
 }
 
 /* ---------- роутер ---------- */
-const R=[[/^\/$/,home],[/^\/product\/(\d+)$/,product],[/^\/seller\/(\d+)$/,sellerPage],[/^\/favourites$/,favs],[/^\/cart$/,cart],[/^\/orders$/,orders],[/^\/order\/(\d+)$/,orderPage],[/^\/my-products$/,mine],[/^\/new$/,newp],[/^\/notifications$/,notes],[/^\/profile$/,profile],[/^\/profile\/edit(?:\/(name|email|password|2fa|settings|shop|photo))?$/,profileEdit],[/^\/login$/,login],[/^\/register$/,register],[/^\/forgot$/,forgot],[/^\/reset_password(?:\?.*)?$/,resetPwd]];
+const R=[[/^\/$/,home],[/^\/product\/(\d+)$/,product],[/^\/seller\/(\d+)$/,sellerPage],[/^\/favourites$/,favs],[/^\/cart$/,cart],[/^\/orders$/,orders],[/^\/order\/(\d+)$/,orderPage],[/^\/my-products$/,mine],[/^\/stats$/,stats],[/^\/new$/,newp],[/^\/notifications$/,notes],[/^\/profile$/,profile],[/^\/profile\/edit(?:\/(name|email|password|2fa|settings|shop|photo))?$/,profileEdit],[/^\/login$/,login],[/^\/register$/,register],[/^\/forgot$/,forgot],[/^\/reset_password(?:\?.*)?$/,resetPwd]];
 async function route(){
   const p=location.hash.slice(1)||'/';
   mark();

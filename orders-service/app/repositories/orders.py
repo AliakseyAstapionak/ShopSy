@@ -1,9 +1,13 @@
 from fastapi import HTTPException, status
 from app.schemas import CreateOrderSchema
 from sqlalchemy.ext.asyncio import AsyncSession
-from app.models import OrderModel, OrderItemModel
-from sqlalchemy import select
+from app.models import OrderModel, OrderItemModel, OrderStatus
+from sqlalchemy import select, func
+from datetime import datetime
 from decimal import Decimal
+
+# в статистику продаж попадают только оплаченные заказы
+SOLD_STATUSES = (OrderStatus.PAID.value, OrderStatus.COMPLETED.value)
 
 class OrderRepo:
 
@@ -47,3 +51,41 @@ class OrderRepo:
             .offset(offset)
         )
         return list(res.scalars().all())
+
+    @staticmethod
+    async def get_seller_stats(db: AsyncSession, seller_id: int, since: datetime | None) -> list[tuple]:
+        units = func.sum(OrderItemModel.quantity)
+        revenue = func.sum(OrderItemModel.quantity * OrderItemModel.unit_price)
+        stmt = (
+            select(
+                OrderItemModel.product_id,
+                units.label("units"),
+                revenue.label("revenue"),
+                func.count(func.distinct(OrderItemModel.order_id)).label("orders_count"),
+            )
+            .join(OrderModel, OrderModel.id == OrderItemModel.order_id)
+            .where(
+                OrderItemModel.seller_id == seller_id,
+                OrderModel.status.in_(SOLD_STATUSES),
+            )
+            .group_by(OrderItemModel.product_id)
+            .order_by(units.desc(), OrderItemModel.product_id)
+        )
+        if since is not None:
+            stmt = stmt.where(OrderModel.created_at >= since)
+        res = await db.execute(stmt)
+        return list(res.all())
+
+    @staticmethod
+    async def count_seller_orders(db: AsyncSession, seller_id: int, since: datetime | None) -> int:
+        stmt = (
+            select(func.count(func.distinct(OrderItemModel.order_id)))
+            .join(OrderModel, OrderModel.id == OrderItemModel.order_id)
+            .where(
+                OrderItemModel.seller_id == seller_id,
+                OrderModel.status.in_(SOLD_STATUSES),
+            )
+        )
+        if since is not None:
+            stmt = stmt.where(OrderModel.created_at >= since)
+        return (await db.execute(stmt)).scalar_one()

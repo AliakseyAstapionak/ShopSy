@@ -69,3 +69,20 @@ class OrderOut(BaseModel):
     total: Decimal
     created_at: datetime
     items: list[OrderItemSchema]
+
+
+class SellerProductStat(BaseModel):
+    product_id: int
+    units_sold: int
+    revenue: Decimal
+    orders_count: int
+
+
+class SellerStatsOut(BaseModel):
+    period: str
+    date_from: datetime | None
+    date_to: datetime
+    units_sold: int
+    revenue: Decimal
+    orders_count: int
+    products: list[SellerProductStat]

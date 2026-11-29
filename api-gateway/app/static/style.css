@@ -120,3 +120,4 @@ input[type=checkbox]{width:20px;height:20px;padding:0;accent-color:var(--ac);cur
 .codep h1{font-size:24px}.codep small{display:block;line-height:1.4}.codep form{margin:20px 0 14px}
 .codep input.code{text-align:center;font:600 30px/1.2 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;letter-spacing:.5em;padding:14px 8px 14px calc(8px + .5em);border-radius:14px}
 .codep input.code::placeholder{color:var(--mu);opacity:.5}.codep .err{text-align:center}
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:14px;margin-bottom:8px}.stats .panel{margin:0}

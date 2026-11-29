@@ -84,6 +84,7 @@ AVAILABILITY: Dict[tuple, set[UserRole]] = {
 
     ("POST", "orders/order"): {'customer', 'provider', 'admin'},          # оформить заказ
     ("GET", "orders/order"): {'customer', 'provider', 'admin'},           # список моих заказов
+    ("GET", "orders/seller/stats"): {'provider', 'admin'},               # статистика продаж продавца
 }
 
 PATTERN_AVAILABILITY: Dict[tuple, set[UserRole]] = {
