@@ -195,6 +195,24 @@ services:
       retries: 5
 
 
+# ------------ chat ---------
+
+  chat-db:
+    image: postgres:15-alpine
+    container_name: chat_postgres
+    ports:
+      - "127.0.0.1:5456:5432"
+    env_file:
+      - ./chat-service/.env
+    volumes:
+      - chat_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+
   # ---------- gateway ----------
   shopsy-api-gateway-service:
     build:
@@ -215,3 +233,4 @@ volumes:
   media_data:
   catalog_media:
   payments_pgdata:
+  chat_pgdata:
