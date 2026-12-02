@@ -1,20 +1,25 @@
-import time
-from collections import deque
+import logging
 
+from redis.asyncio import Redis
+from redis.exceptions import RedisError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.hub import ConnectionHub
 from app.models import ConversationModel, MessageModel
 from app.repositories import ConversationRepo, MessageRepo
 
-RATE_LIMIT_MESSAGES = 10     
-RATE_LIMIT_WINDOW_SEC = 10    
+logger = logging.getLogger(__name__)
 
-_recent_sends: dict[int, deque[float]] = {}
+RATE_LIMIT_MESSAGES = 10
+RATE_LIMIT_WINDOW_SEC = 10
 
 
 class ChatError(Exception):
     """Ошибка, текст которой можно показать пользователю."""
+
+
+class RateLimitError(ChatError):
+    """Слишком много сообщений подряд."""
 
 
 def message_dict(m: MessageModel) -> dict:
@@ -45,16 +50,18 @@ def peer_of(conv: ConversationModel, user_id: int) -> int:
     return conv.seller_id if conv.buyer_id == user_id else conv.buyer_id
 
 
-def allow_send(user_id: int) -> bool:
-    """Не больше RATE_LIMIT_MESSAGES сообщений за RATE_LIMIT_WINDOW_SEC секунд."""
-    now = time.monotonic()
-    times = _recent_sends.setdefault(user_id, deque())
-    while times and times[0] <= now - RATE_LIMIT_WINDOW_SEC:
-        times.popleft()
-    if len(times) >= RATE_LIMIT_MESSAGES:
-        return False
-    times.append(now)
-    return True
+async def allow_send(redis: Redis, user_id: int) -> bool:
+
+    key = f"rl:msg:{user_id}"
+    try:
+        async with redis.pipeline(transaction=True) as pipe:
+            pipe.incr(key)
+            pipe.expire(key, RATE_LIMIT_WINDOW_SEC, nx=True)
+            count, _ = await pipe.execute()
+    except (RedisError, OSError):
+        logger.warning("Redis недоступен, лимит сообщений не применён", exc_info=True)
+        return True
+    return count <= RATE_LIMIT_MESSAGES
 
 
 async def _get_my_conversation(conversation_id: int, user_id: int, db: AsyncSession) -> ConversationModel:
@@ -68,6 +75,7 @@ async def send_message(
     *,
     db: AsyncSession,
     hub: ConnectionHub,
+    redis: Redis,
     sender_id: int,
     conversation_id: int,
     text: str,
@@ -75,8 +83,8 @@ async def send_message(
 ) -> MessageModel:
     conv = await _get_my_conversation(conversation_id, sender_id, db)
 
-    if not allow_send(sender_id):
-        raise ChatError("Слишком много сообщений подряд. Подождите немного")
+    if not await allow_send(redis, sender_id):
+        raise RateLimitError("Слишком много сообщений подряд. Подождите немного")
 
     message = await MessageRepo.add_message(
         conversation_id=conv.id, sender_id=sender_id, text=text, db=db

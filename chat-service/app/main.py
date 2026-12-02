@@ -1,29 +1,36 @@
 from fastapi import FastAPI, Depends, HTTPException, status, Response, Query
 from contextlib import asynccontextmanager
-from app.dependencies import get_db, get_current_user_id, get_catalog, get_my_conversation
+from app.dependencies import (get_db, get_current_user_id, get_catalog,
+                              get_my_conversation, get_hub, get_redis)
 from sqlalchemy.ext.asyncio import AsyncSession
 from app.repositories import ConversationRepo, MessageRepo
 from app.schemas import (ConversationCreate, ConversationResponse, 
-                         ConversationsResponse, MessageResponse,
+                         ConversationsResponse, ConversationOut, MessageResponse,
                          MessageCreate, MessagesResponse, ReadResponse)
 from app.models import ConversationModel
 from app.client import CatalogClient
 from typing import Annotated
 from app.hub import ConnectionHub
-from app.config import urlsettings
+from app.config import urlsettings, redissettings
+from app import service as chat_service
+from app.ws import router as ws_router
+from redis.asyncio import Redis
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     app.state.catalog_client = CatalogClient(urlsettings.CATALOG_URL)
-    app.state.hub = ConnectionHub() 
+    app.state.hub = ConnectionHub()
+    app.state.redis = Redis.from_url(redissettings.REDIS_URL, decode_responses=True)
     yield
+    await app.state.redis.aclose()
     await app.state.catalog_client.aclose()
 
 
 
 
 app = FastAPI(lifespan=lifespan)
+app.include_router(ws_router)
 
 @app.post('/conversations', response_model=ConversationResponse)
 async def create_conversation(
@@ -74,7 +81,16 @@ async def get_my_conversations(
     conversations = await ConversationRepo.get_user_conversations(
         user_id=user_id, limit=limit, offset=offset, db=db
     )
-    return {"conversations": conversations}
+    unread = await MessageRepo.unread_by_conversation(
+        user_id=user_id, ids=[c.id for c in conversations], db=db
+    )
+    items = [
+        ConversationOut.model_validate(c).model_copy(
+            update={"unread_count": unread.get(c.id, 0)}
+        )
+        for c in conversations
+    ]
+    return {"conversations": items}
 
 @app.post(
     "/conversations/{conversation_id}/messages",
@@ -85,14 +101,20 @@ async def send_message(
     data: MessageCreate,
     conversation: ConversationModel = Depends(get_my_conversation),
     user_id: int = Depends(get_current_user_id),
+    hub: ConnectionHub = Depends(get_hub),
+    redis: Redis = Depends(get_redis),
     db: AsyncSession = Depends(get_db),
 ):
-    message = await MessageRepo.add_message(
-        conversation_id=conversation.id,
-        sender_id=user_id,
-        text=data.text,
-        db=db,
-    )
+    # Тот же путь, что и у WebSocket: лимит, сохранение и уведомление по сокетам
+    try:
+        message = await chat_service.send_message(
+            db=db, hub=hub, redis=redis, sender_id=user_id,
+            conversation_id=conversation.id, text=data.text,
+        )
+    except chat_service.RateLimitError as e:
+        raise HTTPException(status.HTTP_429_TOO_MANY_REQUESTS, str(e))
+    except chat_service.ChatError as e:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, str(e))
     return {"message": message}
 
 
@@ -118,10 +140,13 @@ async def get_messages(
 async def read_conversation(
     conversation: ConversationModel = Depends(get_my_conversation),
     user_id: int = Depends(get_current_user_id),
+    hub: ConnectionHub = Depends(get_hub),
     db: AsyncSession = Depends(get_db),
 ):
-    updated = await MessageRepo.mark_read(
-        conversation_id=conversation.id, user_id=user_id, db=db
-    )
-    unread_total = await MessageRepo.unread_total(user_id=user_id, db=db)
+    try:
+        updated, unread_total = await chat_service.mark_read(
+            db=db, hub=hub, user_id=user_id, conversation_id=conversation.id
+        )
+    except chat_service.ChatError as e:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, str(e))
     return {"updated": updated, "unread_total": unread_total}

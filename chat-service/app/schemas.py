@@ -18,6 +18,7 @@ class ConversationOut(BaseModel):
     created_at: datetime
     last_message_at: datetime | None
     last_message_text: str | None
+    unread_count: int = 0  # заполняется только в GET /conversations
 
 
 class ConversationResponse(BaseModel):
@@ -87,4 +88,4 @@ class WsRead(BaseModel):
 
 
 WsFrame = Annotated[Union[WsPing, WsSend, WsRead], Field(discriminator="type")]
-ws_frame_adapter = TypeAdapter(WsFrame)
+ws_frame_adapter = TypeAdapter(WsFrame)

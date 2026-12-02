@@ -7,6 +7,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.client import CatalogClient
 from app.models import ConversationModel
 from app.repositories import ConversationRepo
+from app.hub import ConnectionHub
+from redis.asyncio import Redis
 
 
 
@@ -26,6 +28,14 @@ async def get_current_user_id(
 
 def get_catalog(request: Request) -> CatalogClient:
     return request.app.state.catalog_client
+
+
+def get_hub(request: Request) -> ConnectionHub:
+    return request.app.state.hub
+
+
+def get_redis(request: Request) -> Redis:
+    return request.app.state.redis
 
 
 async def get_my_conversation(
@@ -48,4 +58,4 @@ async def get_ws_user_id(
 ) -> int:
     if x_user_id is None:
         raise WebSocketException(code=4401)  
-    return x_user_id
+    return x_user_id

@@ -35,3 +35,16 @@ class URLSettings(BaseSettings):
     model_config = SettingsConfigDict(env_file=ENV_FILE, extra='ignore')
 
 urlsettings = URLSettings()
+
+
+class RedisSettings(BaseSettings):
+    REDIS_HOST: str
+    REDIS_PORT: int = 6379
+
+    @property
+    def REDIS_URL(self) -> str:
+        return f"redis://{self.REDIS_HOST}:{self.REDIS_PORT}/0"
+
+    model_config = SettingsConfigDict(env_file=ENV_FILE, extra='ignore')
+
+redissettings = RedisSettings()
