@@ -1,6 +1,6 @@
 /* Shopsy — фронтенд (SPA на чистом JS, раздаётся api-gateway из /static)
    Страница оплаты — отдельный pay.html (ссылка /pay.html?token=…), кнопка «Оплатить» — на странице заказа.
-   Маршруты (hash): / · /product/:id · /seller/:id · /favourites · /cart · /orders · /order/:id · /my-products · /stats · /new · /notifications · /profile · /login · /register
+   Маршруты (hash): / · /product/:id · /seller/:id · /favourites · /cart · /orders · /order/:id · /my-products · /stats · /new · /notifications · /chats · /chat/:id · /profile · /login · /register
    Поиск товаров продавца — только по ссылке «Все товары» на карточке товара (id продавца в фильтрах каталога не показываем).
    Фото товаров: до 5 штук, отдаёт catalog-service через /gateway/catalog/media/... */
 
@@ -8,7 +8,7 @@ const $=s=>document.querySelector(s),app=$('#app');
 const PAGE=20,MAXQ=1000,MAXP=5,MAXB=5*1024*1024,IMG_OK=['image/jpeg','image/png','image/webp'];
 const S={unread:0,nf:'unread',me:null,av:null,cats:[],F:{sort_by:'by_date'},tab:'active',sp:'week',sm:'revenue',nt:'my',sellers:new Map(),cart:new Map(),cartU:new Set(),busy:new Set(),cd:null,cs:0,prod:new Map(),sel:new Set(),ci:[]};
 // сброс данных пользователя (выход, истёкшая сессия)
-const clearMe=()=>{S.unread=0;S.me=null;S.av=null;S.cart=new Map();S.cartU=new Set();S.cd=null;S.cs++};
+const clearMe=()=>{S.unread=0;S.me=null;S.av=null;S.cart=new Map();S.cartU=new Set();S.cd=null;S.cs++;chatDisconnect()};
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const byn=n=>new Intl.NumberFormat('ru-RU',{maximumFractionDigits:2}).format(n)+' Br';
 const dt=d=>new Date(d).toLocaleString('ru-RU',{day:'numeric',month:'long',hour:'2-digit',minute:'2-digit'});
@@ -26,7 +26,7 @@ const pl=(n,a)=>{const m=n%100,d=n%10;return n+' '+(m>10&&m<15?a[2]:d===1?a[0]:d
 const isSeller=()=>S.me&&['provider','admin'].includes(S.me.role);
 const isOwn=p=>!!S.me&&S.me.id===p.user_id;
 const go=p=>location.hash='#'+p;
-const title=t=>document.title=t?t+' — Shopsy':'Shopsy — маркетплейс';
+const title=t=>{S.tt=t;document.title=(CH.unread?`(${CH.unread>99?'99+':CH.unread}) `:'')+(t?t+' — Shopsy':'Shopsy — маркетплейс')};
 const hue=s=>Math.abs([...String(s)].reduce((a,c)=>(a*31+c.charCodeAt(0))|0,7))%360;
 const avSrc=u=>{const m=/avatars\/[^/?#]+$/.exec(u||'');return m?'/gateway/users/media/'+m[0]:null};
 // ссылки в тексте уведомлений (например, на оплату) делаем кликабельными
@@ -55,11 +55,11 @@ function toast(m,bad){const t=document.createElement('div');t.className='toast'+
 /* ---------- шапка ---------- */
 function head(){
   const m=S.me;
-  $('#nav').innerHTML=m?`<a href="#/favourites">♡ <span>Избранное</span></a>${isSeller()?'<a href="#/my-products">🏷️ <span>Мои товары</span></a><a href="#/stats">📊 <span>Статистика</span></a>':''}<a href="#/orders">📦 <span>Заказы</span></a><a href="#/cart" aria-label="Корзина">🛒 <span>Корзина</span><i class="bdg" id="cb" hidden></i></a><a href="#/notifications" aria-label="Уведомления">🔔 <span>Уведомления</span><i class="bdg" id="nb" hidden></i></a><a href="#/profile" class="me">${ava(S.av,m.username,32)}<span>${esc(m.username)}</span></a>`
+  $('#nav').innerHTML=m?`<a href="#/favourites">♡ <span>Избранное</span></a>${isSeller()?'<a href="#/my-products">🏷️ <span>Мои товары</span></a><a href="#/stats">📊 <span>Статистика</span></a>':''}<a href="#/orders">📦 <span>Заказы</span></a><a href="#/cart" aria-label="Корзина">🛒 <span>Корзина</span><i class="bdg" id="cb" hidden></i></a><a href="#/chats" aria-label="Чаты">💬 <span>Чаты</span><i class="bdg" id="chbg" hidden></i></a><a href="#/notifications" aria-label="Уведомления">🔔 <span>Уведомления</span><i class="bdg" id="nb" hidden></i></a><a href="#/profile" class="me">${ava(S.av,m.username,32)}<span>${esc(m.username)}</span></a>`
   :'<a class="btn ghost" href="#/login">Войти</a><a class="btn" href="#/register">Регистрация</a>';
-  mark();badge();nbadge();
+  mark();badge();nbadge();chbadge();
 }
-function mark(){let p=location.hash.slice(1)||'/';if(p.startsWith('/order/'))p='/orders';if(p.startsWith('/profile'))p='/profile';p='#'+p;document.querySelectorAll('#nav>a:not(.btn)').forEach(a=>a.classList.toggle('on',a.getAttribute('href')===p))}
+function mark(){let p=location.hash.slice(1)||'/';if(p.startsWith('/order/'))p='/orders';if(p.startsWith('/chat/'))p='/chats';if(p.startsWith('/profile'))p='/profile';p='#'+p;document.querySelectorAll('#nav>a:not(.btn)').forEach(a=>a.classList.toggle('on',a.getAttribute('href')===p))}
 // счётчик непрочитанных уведомлений у колокольчика; уведомления приходят из очереди, поэтому раз в минуту обновляем
 function nbadge(){const b=$('#nb');if(!b)return;b.hidden=!S.unread;b.textContent=S.unread>99?'99+':S.unread}
 async function syncUnread(){if(!S.me)return;const d=await api('notifications/my?unread_only=true');S.unread=d.unread_count;nbadge()}
@@ -69,7 +69,7 @@ async function boot(){
     try{S.av=avSrc((await api('users/me/avatar')).photo_url)}catch{S.av=null}}
   catch{clearMe()}
   head();
-  if(S.me){syncCart().then(paintAll,()=>{});syncUnread().catch(()=>{})}   // корзину грузим в фоне, чтобы не задерживать страницу
+  if(S.me){syncCart().then(paintAll,()=>{});syncUnread().catch(()=>{});chatStart()}   // корзину грузим в фоне, чтобы не задерживать страницу
 }
 const need=seller=>{if(!S.me){toast('Сначала войдите в аккаунт',1);go('/login');return 1}if(seller&&!isSeller()){go('/');return 1}};
 
@@ -308,7 +308,7 @@ async function product(id){
   app.innerHTML=`<a class="back" href="#/">← В каталог</a><div class="pd">${gallery(p,own)}<div><span class="tag">${esc(p.type)}</span>${own?'<i class="tag own">Ваш товар</i>':''}${p.archived?'<i class="tag arch">В архиве</i>':''}
   <h1>${esc(p.name)}</h1><div id="prt">${headRating(p)}</div><div class="pr big">${byn(p.price)}</div>${stockLine(p)}<p class="desc">${esc(p.description)||'<span class="mu">Описание не указано</span>'}</p>
   <div id="sl" data-uid="${p.user_id}">${sellerLink(S.sellers.get(p.user_id)||null,p.user_id,own)}</div>
-  <div class="acts">${own?archBtn(p):cartCtl(p,1)+buyBtn(p)+`<button class="btn ghost${p.is_favorite?' on':''}" id="pf" data-fav="${p.id}" data-t="1">${p.is_favorite?'♥ В избранном':'♡ В избранное'}</button>`}</div></div></div><section class="panel rvs" id="rv" aria-live="polite"><div class="sk rvsk"></div></section>`;
+  <div class="acts">${own?archBtn(p):cartCtl(p,1)+buyBtn(p)+chatBtn(p)+`<button class="btn ghost${p.is_favorite?' on':''}" id="pf" data-fav="${p.id}" data-t="1">${p.is_favorite?'♥ В избранном':'♡ В избранное'}</button>`}</div></div></div><section class="panel rvs" id="rv" aria-live="polite"><div class="sk rvsk"></div></section>`;
   if(own)form('sf',async v=>{const n=Number(v.stock);
     if(!Number.isInteger(n)||n<0||n>MAXSTOCK)throw new Error(`Количество — целое число от 0 до ${MAXSTOCK}`);
     await api(`catalog/${p.id}/stock`,{method:'PATCH',body:{stock:n}});toast('Количество обновлено');route()});
@@ -317,6 +317,7 @@ async function product(id){
   document.querySelectorAll('[data-phdel]').forEach(b=>b.onclick=async()=>{
     if(!confirm('Удалить это фото?'))return;b.disabled=true;
     try{await api(`catalog/${p.id}/photos/${b.dataset.phdel}`,{method:'DELETE'});toast('Фото удалено');route()}catch(x){toast(x.message,1);b.disabled=false}});
+  document.querySelectorAll('[data-chatp]').forEach(b=>b.onclick=()=>chatOpenWith(p,b));
   const pu=$('#pu');
   if(pu)pu.onchange=async()=>{const f=pu.files[0];if(!f)return;const e=badFile(f);if(e){pu.value='';return toast(e,1)}
     const fd=new FormData();fd.append('file',f);
@@ -768,10 +769,10 @@ async function profileEdit(sec){
 }
 
 /* ---------- роутер ---------- */
-const R=[[/^\/$/,home],[/^\/product\/(\d+)$/,product],[/^\/seller\/(\d+)$/,sellerPage],[/^\/favourites$/,favs],[/^\/cart$/,cart],[/^\/orders$/,orders],[/^\/order\/(\d+)$/,orderPage],[/^\/my-products$/,mine],[/^\/stats$/,stats],[/^\/new$/,newp],[/^\/notifications$/,notes],[/^\/profile$/,profile],[/^\/profile\/edit(?:\/(name|email|password|2fa|settings|shop|photo))?$/,profileEdit],[/^\/login$/,login],[/^\/register$/,register],[/^\/forgot$/,forgot],[/^\/reset_password(?:\?.*)?$/,resetPwd]];
+const R=[[/^\/$/,home],[/^\/product\/(\d+)$/,product],[/^\/seller\/(\d+)$/,sellerPage],[/^\/favourites$/,favs],[/^\/cart$/,cart],[/^\/orders$/,orders],[/^\/order\/(\d+)$/,orderPage],[/^\/my-products$/,mine],[/^\/stats$/,stats],[/^\/new$/,newp],[/^\/notifications$/,notes],[/^\/chats$/,chatsPage],[/^\/chat\/(\d+)$/,chatPage],[/^\/profile$/,profile],[/^\/profile\/edit(?:\/(name|email|password|2fa|settings|shop|photo))?$/,profileEdit],[/^\/login$/,login],[/^\/register$/,register],[/^\/forgot$/,forgot],[/^\/reset_password(?:\?.*)?$/,resetPwd]];
 async function route(){
   const p=location.hash.slice(1)||'/';
-  mark();
+  mark();chatLeave();
   for(const [re,fn] of R){const m=re.exec(p);if(m){window.scrollTo(0,0);
     try{await fn(...m.slice(1))}catch(x){title('Ошибка');app.innerHTML=empty('Не удалось загрузить',esc(x.message),retry)}return}}
   title('Страница не найдена');app.innerHTML=empty('Страница не найдена','','<a class="btn" href="#/">В каталог</a>');

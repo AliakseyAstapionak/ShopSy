@@ -12,6 +12,7 @@ class URLSettings(BaseSettings):
     NOTIFICATIONS_URL: str
     ORDERS_URL: str
     PAYMENTS_URL: str
+    CHAT_URL: str = 'http://shopsy-chat-service:8000'
 
     model_config = SettingsConfigDict(env_file=ENV_FILE, extra='ignore')
 
@@ -25,7 +26,8 @@ ROUTES = {
     "catalog": urlsettings.CATALOG_URL,
     'notifications': urlsettings.NOTIFICATIONS_URL,
     "orders": urlsettings.ORDERS_URL,
-    "payments": urlsettings.PAYMENTS_URL
+    "payments": urlsettings.PAYMENTS_URL,
+    "chat": urlsettings.CHAT_URL,
 
 }
 
@@ -86,6 +88,10 @@ AVAILABILITY: Dict[tuple, set[UserRole]] = {
     ("POST", "orders/order"): {'customer', 'provider', 'admin'},          # оформить заказ
     ("GET", "orders/order"): {'customer', 'provider', 'admin'},           # список моих заказов
     ("GET", "orders/seller/stats"): {'provider', 'admin'},               # статистика продаж продавца
+
+    # chat (WebSocket: /gateway/chat/ws — отдельный обработчик в main.py)
+    ("GET", "chat/conversations"): {'customer', 'provider', 'admin'},    # мои диалоги
+    ("POST", "chat/conversations"): {'customer', 'provider', 'admin'},   # начать диалог по товару
 }
 
 PATTERN_AVAILABILITY: Dict[tuple, set[UserRole]] = {
@@ -116,6 +122,11 @@ PATTERN_AVAILABILITY: Dict[tuple, set[UserRole]] = {
 
     # notifications: отметить одно уведомление прочитанным (сервис проверяет, что оно своё)
     ("PATCH", r"^/?notifications/\d+/read$"): {"customer", 'provider', 'admin'},
+
+    ("GET", r"^/?chat/conversations/\d+$"): {"customer", 'provider', 'admin'},
+    ("GET", r"^/?chat/conversations/\d+/messages$"): {"customer", 'provider', 'admin'},
+    ("POST", r"^/?chat/conversations/\d+/messages$"): {"customer", 'provider', 'admin'},
+    ("POST", r"^/?chat/conversations/\d+/read$"): {"customer", 'provider', 'admin'},
 
     # payments: платёж по номеру заказа (для кнопки «Оплатить» на странице заказа), чужие платежи сервис не отдаёт
     ("GET", r"^/?payments/order/\d+$"): {"customer", 'provider', 'admin'},

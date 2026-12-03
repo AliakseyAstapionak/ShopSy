@@ -31,6 +31,7 @@ rabbitmqsettings = RabbitMQSettings()
 
 class URLSettings(BaseSettings):
     CATALOG_URL: str
+    USERS_URL: str
 
     model_config = SettingsConfigDict(env_file=ENV_FILE, extra='ignore')
 

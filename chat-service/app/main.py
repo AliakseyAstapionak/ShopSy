@@ -92,6 +92,27 @@ async def get_my_conversations(
     ]
     return {"conversations": items}
 
+@app.get("/health")
+async def health():
+    return {"status": "ok"}
+
+
+@app.get("/conversations/{conversation_id}", response_model=ConversationResponse)
+async def get_conversation(
+    conversation: ConversationModel = Depends(get_my_conversation),
+    user_id: int = Depends(get_current_user_id),
+    db: AsyncSession = Depends(get_db),
+):
+    """Один диалог: нужен странице чата, когда диалога ещё нет в списке (в нём нет сообщений)."""
+    unread = await MessageRepo.unread_by_conversation(
+        user_id=user_id, ids=[conversation.id], db=db
+    )
+    item = ConversationOut.model_validate(conversation).model_copy(
+        update={"unread_count": unread.get(conversation.id, 0)}
+    )
+    return {"conversation": item}
+
+
 @app.post(
     "/conversations/{conversation_id}/messages",
     response_model=MessageResponse,

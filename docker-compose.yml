@@ -212,6 +212,26 @@ services:
       timeout: 5s
       retries: 5
 
+  shopsy-chat-service:
+    build:
+      context: ./chat-service
+      dockerfile: Dockerfile
+    container_name: chat_app
+    restart: on-failure
+    env_file:
+      - ./chat-service/.env
+    environment:
+      - DB_HOST=chat-db
+      - DB_PORT=5432
+      - REDIS_HOST=redis
+      - REDIS_PORT=6379
+      - CATALOG_URL=http://shopsy-catalog-service:8000
+    depends_on:
+      chat-db:
+        condition: service_healthy
+      redis:
+        condition: service_started
+
 
   # ---------- gateway ----------
   shopsy-api-gateway-service:
@@ -222,6 +242,8 @@ services:
     restart: on-failure
     env_file:
       - ./api-gateway/.env
+    environment:
+      - CHAT_URL=http://shopsy-chat-service:8000
     ports:
       - "127.0.0.1:8004:8000"
 

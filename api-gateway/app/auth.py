@@ -1,4 +1,4 @@
-from fastapi import Request, HTTPException, status
+from fastapi import Request, WebSocket, HTTPException, status
 from app.config import jwtsettings
 import jwt
 
@@ -30,3 +30,19 @@ async def get_user_id_public(request: Request) -> int | None:
     except jwt.PyJWTError:
         return
     return res['uid']
+
+
+CHAT_ROLES = {'customer', 'provider', 'admin'}
+
+def verify_ws_user(websocket: WebSocket, roles: set = CHAT_ROLES) -> tuple[int, float | None]:
+
+    access_token = websocket.cookies.get('access_token')
+    if not access_token:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Нет сессии")
+    try:
+        res = jwt.decode(access_token, JWT_SECRET_KEY, ALGORITHM)
+    except jwt.PyJWTError:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Невалидный токен")
+    if res.get('role') not in roles:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Доступ запрещён")
+    return int(res['uid']), res.get('exp')
