@@ -14,12 +14,14 @@ class EventPublisher:
     def __init__(self, exchange: AbstractExchange):
         self._exchange = exchange
 
-    async def publish_event(self, routing_key: str, data: dict):
-        event_id = str(uuid.uuid4())
+    async def publish_event(
+        self, routing_key: str, event_id: str, data: dict,
+        occurred_at: datetime | None = None,
+    ):
         body = {
             "event_id": event_id,
             "event_type": routing_key,
-            "occurred_at": datetime.now(timezone.utc).isoformat(),
+            "occurred_at": (occurred_at or datetime.now(timezone.utc)).isoformat(),
             **data,
         }
         await self._exchange.publish(
@@ -32,8 +34,4 @@ class EventPublisher:
             routing_key=routing_key,
         )
 
-    async def on_order_created(self, order_id: int, user_id: int, status: OrderStatus, total: Decimal):
-        await self.publish_event(
-            ON_ORDER_CREATED_ROUTING_KEY,
-            {'order_id': order_id, 'user_id': user_id, 'status': status, 'total': str(total)}
-        )
+

@@ -4,10 +4,12 @@ from app.dependencies import get_current_user_id, get_db, get_catalog, get_publi
 from app.schemas import CreateOrderSchema, OrderOut
 from app.repositories.orders import OrderRepo
 from app.repositories.basket import BasketRepo
+from app.repositories.outbox import OutboxRepo
+from app.relay import poke_relay
 from decimal import Decimal
 import logging
 
-
+from app.publish_events import ON_ORDER_CREATED_ROUTING_KEY
 
 logger = logging.getLogger(__name__)
 
@@ -15,9 +17,7 @@ router = APIRouter(prefix='/order')
 
 @router.post('', status_code=201)
 async def create_order(order: CreateOrderSchema, user_id = Depends(get_current_user_id),
-                       db = Depends(get_db), catalog_client = Depends(get_catalog),
-                       publisher = Depends(get_publisher)):
-
+                       db = Depends(get_db), catalog_client = Depends(get_catalog)):
     products = await catalog_client.get_products(items=order.items)
     for id, product in products.items():
         if not product['available']:
@@ -50,11 +50,19 @@ async def create_order(order: CreateOrderSchema, user_id = Depends(get_current_u
                 user_id=user_id,
                 product_ids=[id for id in products.keys()],
             )
+        await OutboxRepo.add_event(
+            db=db,
+            routing_key=ON_ORDER_CREATED_ROUTING_KEY,
+            payload={
+                'order_id': new_order.id,
+                'user_id': new_order.user_id,
+                'status': new_order.status,
+                'total': new_order.total,
+            },
+        )
 
         await db.commit()
-        await db.refresh(new_order)
     except Exception:
-        # заказ не создался — возвращаем зарезервированный остаток
         await db.rollback()
         try:
             await catalog_client.release_stock(reserved)
@@ -62,9 +70,9 @@ async def create_order(order: CreateOrderSchema, user_id = Depends(get_current_u
             logger.exception("Не удалось вернуть остаток после неудачного заказа: %s", reserved)
         raise
 
-    await publisher.on_order_created(order_id=new_order.id, user_id=new_order.user_id, status=new_order.status, total=new_order.total)
-# сообщение пользователю и сообщение payments-service
+    await db.refresh(new_order)
 
+    poke_relay()
     return new_order
 
 @router.get('/{order_id}', response_model=OrderOut)

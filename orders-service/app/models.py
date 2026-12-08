@@ -1,5 +1,5 @@
 from datetime import datetime
-from sqlalchemy import CheckConstraint, DateTime, func, UniqueConstraint, String, Numeric, ForeignKey, Index
+from sqlalchemy import CheckConstraint, DateTime, func, UniqueConstraint, String, Numeric, ForeignKey, Index, Text, text
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 from decimal import Decimal
 import enum
@@ -71,3 +71,19 @@ class OrderModel(Base):
 class PaymentEventTypeEnum(str, enum.Enum):
     PAYMENT_SUCCEEDED = 'payment.succeeded'
     PAYMENT_EXPIRED = 'payment.expired'
+
+
+class OutboxModel(Base):
+    __tablename__ = "outbox"
+    __table_args__ = (
+        Index("ix_outbox_unpublished", "id", postgresql_where=text("published_at IS NULL")),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    event_id: Mapped[str] = mapped_column(String(36), unique=True)
+    routing_key: Mapped[str] = mapped_column(String(100))
+    payload: Mapped[str] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    published_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    attempts: Mapped[int] = mapped_column(default=0, server_default="0")
+    last_error: Mapped[str | None] = mapped_column(Text)
