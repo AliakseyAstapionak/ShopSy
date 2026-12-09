@@ -7,7 +7,7 @@ from aio_pika.exceptions import DeliveryError
 from sqlalchemy import delete, func, select
 
 from app.database import async_session
-from app.models import OutboxModel
+from app.models import IdempotencyKeyModel, OutboxModel
 from app.publish_events import EventPublisher
 
 logger = logging.getLogger(__name__)
@@ -84,6 +84,16 @@ async def cleanup_published() -> None:
         await session.commit()
 
 
+async def cleanup_idempotency_keys() -> None:
+    async with async_session() as session:
+        await session.execute(
+            delete(IdempotencyKeyModel).where(
+                IdempotencyKeyModel.expires_at < datetime.now(timezone.utc)
+            )
+        )
+        await session.commit()
+
+
 async def outbox_relay_loop(publisher: EventPublisher) -> None:
     last_cleanup = datetime.min.replace(tzinfo=timezone.utc)
     while True:
@@ -99,6 +109,7 @@ async def outbox_relay_loop(publisher: EventPublisher) -> None:
                 delay = FAILURE_BACKOFF
             if datetime.now(timezone.utc) - last_cleanup > CLEANUP_EVERY:
                 await cleanup_published()
+                await cleanup_idempotency_keys()
                 last_cleanup = datetime.now(timezone.utc)
         except asyncio.CancelledError:
             raise

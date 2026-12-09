@@ -23,10 +23,9 @@ class OutboxRepo:
         db: AsyncSession,
         routing_key: str,
         payload: dict,
-        event_id: str | None = None,
     ) -> OutboxModel:
         event = OutboxModel(
-            event_id=event_id or str(uuid.uuid4()),
+            event_id=str(uuid.uuid4()),
             routing_key=routing_key,
             payload=json.dumps(payload, default=_json_default, ensure_ascii=False),
         )
